@@ -1,0 +1,61 @@
+# Corre todo el pipeline sobre data/fixtures: no descarga datos del portal, así que una caída o un
+# cambio en la fuente no rompe la CI.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+
+    env:
+      METROBUS_RAW_DIR: ${{ github.workspace }}/data/fixtures
+      METROBUS_DUCKDB_PATH: ${{ github.workspace }}/warehouse/ci.duckdb
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Instalar dependencias
+        run: make setup PYTHON=python
+
+      - name: Estilo (ruff y sqlfluff)
+        run: make lint
+
+      - name: Pruebas de Python
+        run: make test
+
+      - name: Cargar la muestra
+        run: make load
+
+      # La muestra trae días sueltos, así que no puede exigir una serie sin huecos.
+      - name: dbt build
+        run: |
+          make transform DBT_ARGS="--vars '{exigir_serie_continua: false}'"
+
+      - name: El diccionario de datos está al día
+        run: |
+          make docs
+          git diff --exit-code docs/data_dictionary.md

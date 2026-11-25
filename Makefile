@@ -32,7 +32,7 @@ load:       ## L: carga los CSV sin transformar al esquema raw de DuckDB
 	$(PY) -m metrobus_elt load
 
 transform:  ## T: construye y prueba los modelos dbt
-	cd dbt_metrobus && $(DBT) build --profiles-dir .
+	cd dbt_metrobus && $(DBT) build --profiles-dir . $(DBT_ARGS)
 
 test:       ## Pruebas de Python (sin red)
 	$(PY) -m pytest

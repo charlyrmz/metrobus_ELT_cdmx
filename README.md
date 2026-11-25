@@ -1,32 +1,29 @@
 # ELT de afluencia diaria del Metrobús CDMX
 
-Pipeline **ELT** con **DuckDB** y **dbt**: descarga los datos abiertos del Metrobús, los carga
-crudos a un warehouse local y los transforma ahí mismo con SQL versionado y probado.
-No necesita servidores ni Docker.
+[![CI](https://github.com/charlyrmz/elt-metrobus-cdmx/actions/workflows/ci.yml/badge.svg)](https://github.com/charlyrmz/elt-metrobus-cdmx/actions/workflows/ci.yml)
 
-> **Estado:** en construcción por fases.
+Pipeline **ELT** con **DuckDB** y **dbt**: descarga 21 años de datos abiertos del Metrobús, los carga
+crudos a un warehouse local y los transforma ahí mismo con SQL versionado y probado. Corre con un
+comando, sin servidores ni Docker.
 
-| Fase | Estado |
-|---|---|
-| 1. Andamiaje | Lista |
-| 2. Extract | Lista |
-| 3. Perfilado | Lista |
-| 4. Load | Lista |
-| 5. Staging (dbt) | Lista |
-| 6. Intermediate (dbt) | Lista |
-| 7. Marts (dbt) | Lista |
-| 8. Análisis | Lista |
-| 9. Documentación y calidad | Lista |
-| 10. CI y cierre | Pendiente |
-
-## Cómo ejecutarlo
-
-Requisitos: Git, Python 3.12 o 3.13 y `make` (en Windows: `winget install ezwinports.make`).
-
-```bash
-make setup     # entorno virtual y dependencias
-make all       # setup + extract + load + transform + test
+```mermaid
+flowchart LR
+    ckan["Portal de datos<br/>API CKAN"] -->|Extract| archivos["data/raw<br/>CSV"]
+    archivos -->|Load| raw["raw<br/>todo como texto"]
+    subgraph D["DuckDB"]
+        raw -->|Transform| staging["staging<br/>limpieza"]
+        staging --> intermediate["intermediate<br/>reglas"]
+        intermediate --> marts["marts<br/>modelo estrella"]
+    end
+    marts --> analisis["análisis"]
 ```
+
+| | |
+|---|---|
+| **Datos** | 84 mil filas crudas, 7 líneas, de julio de 2005 a octubre de 2026 |
+| **Modelo** | 1 tabla de hechos, 3 dimensiones y 1 agregado mensual |
+| **Calidad** | 103 pruebas de datos y 6 unitarias en dbt, 44 de Python |
+| **Herramientas** | Python, DuckDB, dbt, pytest, ruff, sqlfluff, GitHub Actions |
 
 ## Qué dicen los datos
 
@@ -58,24 +55,100 @@ que de lunes a viernes.
 | 7 | 45,434,533 | 8.9 % | +6.1 % |
 | 4 | 32,777,644 | 6.4 % | +40.1 % |
 
-## Arquitectura
+El salto de la Línea 5 empieza en septiembre de 2020; es probable que se deba a su ampliación, aunque
+la fuente no lo dice.
 
-CSV del portal → `data/raw` → esquema `raw` de DuckDB → staging → intermediate → marts (dbt). El
-diagrama y las decisiones están en [docs/architecture.md](docs/architecture.md).
+## Cómo ejecutarlo
+
+Requisitos: Git, Python 3.12 o 3.13 y `make` (en Windows: `winget install ezwinports.make`).
+
+```bash
+git clone https://github.com/charlyrmz/elt-metrobus-cdmx.git
+cd elt-metrobus-cdmx
+make all
+```
+
+`make all` crea el entorno virtual, instala, descarga, carga, transforma y prueba. El resultado queda en
+`warehouse/metrobus.duckdb`. En Linux y macOS usa `python3`; para otro intérprete:
+`make all PYTHON=python3.12`.
+
+| Comando | Qué hace |
+|---|---|
+| `make setup` | Entorno virtual y dependencias |
+| `make extract` / `load` / `transform` | Cada etapa por separado |
+| `make test` | Pruebas de Python, sin red |
+| `make lint` | Estilo de Python y SQL |
+| `make docs` | Sitio de dbt y [diccionario de datos](docs/data_dictionary.md) |
+| `make analysis` | Regenera las gráficas |
+
+## ELT y ETL: en qué se diferencia de mi proyecto anterior
+
+En un **ETL** los datos se limpian antes de llegar a la base. En un **ELT** se cargan crudos y se
+transforman dentro del warehouse. Hice uno de cada uno para comparar:
+
+| | [Citi Bike a BigQuery](https://github.com/charlyrmz/Proyecto-ETL-CSV-a-BigQuery) (ETL) | Este proyecto (ELT) |
+|---|---|---|
+| Dónde se transforma | En Python con pandas, antes de cargar | En SQL con dbt, dentro de DuckDB |
+| Qué llega al warehouse | Solo los datos limpios | Los datos crudos y cada capa intermedia |
+| Cambiar una regla | Volver a procesar los CSV y recargar | `make transform`, sin descargar ni cargar |
+| Filas inválidas | Se eliminan antes de cargar | Se marcan y siguen disponibles en `raw` |
+| Dónde se prueba | En las funciones de Python | En los datos ya cargados, en cada corrida |
+| Documentación y linaje | Escritos a mano | Los genera dbt |
+| Para ejecutarlo | Cuenta de Google Cloud | Python y `make` |
+
+**Cuándo conviene cada uno.** ELT, si el warehouse puede con la transformación y las reglas cambian
+seguido. ETL, si hay datos que no deben guardarse crudos (por ejemplo, personales) o si la limpieza no
+se expresa bien en SQL.
+
+## Decisiones de diseño
+
+- **Todo entra como texto.** La fuente mezcla enteros, decimales y la palabra `NaN`. Los tipos se
+  asignan en staging, donde se pueden corregir sin volver a descargar.
+- **Dos fuentes, una serie.** La base Simple cubre hasta 2020 y la Desglosada desde 2021. El portal
+  anuncia el cambio en 2022, pero los archivos muestran totales idénticos desde 2021; una prueba avisa
+  si dejan de coincidir.
+- **Grano fecha × línea × medio de acceso.** Antes de 2021 se usa `NO DESGLOSADO`, así nadie se cuenta
+  dos veces.
+- **`NaN` no es cero.** Significa que la línea aún no operaba. Contarlo como cero bajaría los promedios.
+- **Los atípicos se marcan, no se borran.** El agregado mensual excluye un solo día, con su motivo
+  escrito en un seed.
+- **Recarga completa.** La fuente publica todo el histórico y puede corregir el pasado; además, la carga
+  tarda menos de un segundo.
+
+Las razones completas están en [docs/architecture.md](docs/architecture.md) y los hallazgos que las
+motivaron, en [docs/data_profile.md](docs/data_profile.md). Linaje generado por dbt:
 
 ![Linaje de los modelos dbt](docs/img/linaje_dbt.png)
 
-- [Diccionario de datos](docs/data_dictionary.md)
-- [Perfil de los datos crudos](docs/data_profile.md)
-- `make docs` genera el sitio de dbt; para verlo: `dbt docs serve --profiles-dir .` desde
-  `dbt_metrobus`, con el entorno virtual activo.
-- `make lint` revisa el estilo de Python (ruff) y SQL (sqlfluff).
+## Limitaciones
 
-## Fuente de datos
+- **Las dos fuentes no son independientes.** Es probable que Simple se genere a partir de Desglosada. Que
+  coincidan demuestra consistencia, no que los datos sean correctos.
+- **El desglose es irregular.** La gratuidad salta o cae sin explicación en algunos meses, sobre todo en
+  las líneas 2 y 7.
+- **57 valores son estimados.** La fuente los publica con decimales; se redondean y se marcan.
+- **Las causas de los atípicos son hipótesis.** La fuente no las explica. La marca depende de un umbral
+  y puede señalar días correctos.
+- **El calendario solo incluye descansos obligatorios.** Semana Santa y jornadas electorales cuentan como
+  días normales.
+- **Los textos de este README son fijos.** Describen los datos hasta octubre de 2026 y no cambian con
+  `make analysis`.
+- **No hay datos por estación ni por hora.** La fuente no los publica en este conjunto.
+
+## Mejoras futuras
+
+- **Orquestación** con Dagster o Airflow: una corrida mensual, con aviso si falla la frescura o una prueba.
+- **Versión BigQuery:** otro perfil de dbt y otra carga. Hay que adaptar el SQL propio de DuckDB, como
+  `isodow`, `filter (where …)` y `median` sobre ventanas.
+- **Carga incremental** con ventana de reproceso, por las correcciones retroactivas, o *snapshots* para
+  conservar qué decía cada versión de la fuente.
+
+## Fuente de datos y licencias
 
 [Afluencia diaria de Metrobús CDMX](https://datos.cdmx.gob.mx/dataset/afluencia-diaria-de-metrobus-cdmx),
 Secretaría de Movilidad (SEMOVI), Portal de Datos Abiertos de la Ciudad de México.
-Licencia de los datos: **CC-BY-4.0-ESP**. El código de este repositorio es MIT.
+Licencia de los datos: **CC-BY-4.0-ESP**. Este proyecto los limpia y agrega; los resultados no son
+oficiales. `data/fixtures` contiene una muestra de esos datos. El código es [MIT](LICENSE).
 
 ## Cómo se hizo
 
