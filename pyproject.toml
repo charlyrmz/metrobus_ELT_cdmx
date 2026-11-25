@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 name = "metrobus-elt"
 version = "0.1.0"
 description = "ELT de la afluencia diaria del Metrobús CDMX con DuckDB y dbt"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 
 [tool.setuptools.packages.find]
 where = ["src"]

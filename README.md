@@ -9,7 +9,7 @@ No necesita servidores ni Docker.
 | Fase | Estado |
 |---|---|
 | 1. Andamiaje | Lista |
-| 2. Extract | Pendiente |
+| 2. Extract | Lista |
 | 3. Perfilado | Pendiente |
 | 4. Load | Pendiente |
 | 5–7. Modelos dbt (staging, intermediate, marts) | Pendiente |
@@ -18,7 +18,7 @@ No necesita servidores ni Docker.
 
 ## Cómo ejecutarlo
 
-Requisitos: Git, Python 3.11 a 3.13 y `make` (en Windows: `winget install ezwinports.make`).
+Requisitos: Git, Python 3.12 o 3.13 y `make` (en Windows: `winget install ezwinports.make`).
 
 ```bash
 make setup     # entorno virtual y dependencias
