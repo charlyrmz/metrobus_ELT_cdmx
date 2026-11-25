@@ -9,5 +9,12 @@ macro-paths: ["macros"]
 test-paths: ["tests"]
 clean-targets: ["target", "dbt_packages"]
 
+models:
+  metrobus:
+    staging:
+      # Vista: no duplica datos y siempre refleja la última carga cruda.
+      +materialized: view
+      +schema: staging
+
 flags:
   send_anonymous_usage_stats: false

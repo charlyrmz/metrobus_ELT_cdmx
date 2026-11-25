@@ -1,0 +1,109 @@
+version: 2
+
+models:
+  - name: stg_afluencia_simple
+    description: >
+      Afluencia total por fecha y línea, con tipos y texto normalizado. Conserva todas las filas
+      de raw. Omite `mes` y `anio` porque se deducen de `fecha` (lo comprueba una prueba singular).
+    data_tests:
+      # Una fila que no es válida ni previa a la operación es un dato faltante o ilegible.
+      # Pocas solo advierten (ya están marcadas); muchas indican que cambió el formato.
+      - dbt_utils.expression_is_true:
+          name: simple_sin_filas_invalidas_inexplicables
+          arguments:
+            expression: es_valida or es_previa_operacion
+          config: {warn_if: ">0", error_if: ">10"}
+      - dbt_utils.equal_rowcount:
+          arguments:
+            compare_model: source('raw', 'afluencia_simple')
+    columns:
+      - name: afluencia_simple_id
+        description: Llave sustituta de fecha y línea.
+        data_tests: [not_null, unique]
+      - name: fecha
+        description: Día de la medición.
+        data_tests: &pruebas_fecha
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: "date '2005-06-01'"
+                max_value: current_date
+      - name: linea_id
+        description: Número de la línea, extraído de las tres grafías de la fuente.
+        data_tests: &pruebas_linea_id
+          - not_null
+          # Advertencia y no error: una línea nueva es una noticia, no una falla.
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5, 6, 7]
+                quote: false
+              config: {severity: warn}
+      - name: linea
+        description: Nombre canónico, por ejemplo LÍNEA 1.
+        data_tests: [not_null]
+      - name: afluencia
+        description: Personas. NULL si la fuente trae NaN o un texto no numérico.
+        data_tests: &pruebas_afluencia
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0}
+      - name: es_estimado
+        description: La fuente traía decimales y se redondeó.
+        data_tests: [not_null]
+      - name: es_previa_operacion
+        description: NaN anterior al primer dato de la línea. No significa 0 pasajeros.
+        data_tests: [not_null]
+      - name: es_valida
+        description: Tiene fecha, línea y afluencia mayor o igual a 0.
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: Momento de la carga, en UTC.
+      - name: _source_file
+        description: Archivo CSV de origen.
+
+  - name: stg_afluencia_desglosada
+    description: >
+      Afluencia por fecha, línea y medio de acceso, con tipos y texto normalizado. Conserva todas
+      las filas de raw. La clasificación por medio de acceso tiene irregularidades conocidas
+      (ver docs/data_profile.md).
+    data_tests:
+      - dbt_utils.expression_is_true:
+          name: desglosada_sin_filas_invalidas
+          arguments:
+            expression: es_valida
+          config: {warn_if: ">0", error_if: ">10"}
+      - dbt_utils.equal_rowcount:
+          arguments:
+            compare_model: source('raw', 'afluencia_desglosada')
+    columns:
+      - name: afluencia_desglosada_id
+        description: Llave sustituta de fecha, línea y medio de acceso.
+        data_tests: [not_null, unique]
+      - name: fecha
+        description: Día de la medición.
+        data_tests: *pruebas_fecha
+      - name: linea_id
+        description: Número de la línea, extraído de las tres grafías de la fuente.
+        data_tests: *pruebas_linea_id
+      - name: linea
+        description: Nombre canónico, por ejemplo LÍNEA 1.
+        data_tests: [not_null]
+      - name: medio_acceso
+        description: PREPAGO o GRATUIDAD. En la fuente se llama tipo_pago.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [PREPAGO, GRATUIDAD]
+      - name: afluencia
+        description: Personas. NULL si la fuente trae un texto no numérico.
+        data_tests: *pruebas_afluencia
+      - name: es_estimado
+        description: La fuente traía decimales y se redondeó.
+        data_tests: [not_null]
+      - name: es_valida
+        description: Tiene fecha, línea, medio de acceso y afluencia mayor o igual a 0.
+        data_tests: [not_null]
+      - name: _loaded_at
+        description: Momento de la carga, en UTC.
+      - name: _source_file
+        description: Archivo CSV de origen.

@@ -1,0 +1,28 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: >
+      CSV del Portal de Datos Abiertos de la CDMX cargados sin transformar (todo como texto).
+      Se recargan completos en cada ejecución. Fuente: SEMOVI, licencia CC-BY-4.0-ESP.
+    config:
+      # Mide hace cuánto corrimos la carga, no qué tan recientes son los datos del portal.
+      # La fuente se publica cada mes, de ahí los umbrales.
+      loaded_at_field: _loaded_at
+      freshness:
+        warn_after: {count: 35, period: day}
+        error_after: {count: 70, period: day}
+    tables:
+      - name: afluencia_simple
+        description: Afluencia total por fecha y línea desde 2005-07-26.
+        columns: &auditoria
+          - name: _loaded_at
+            description: Momento de la carga, en UTC.
+            data_tests: [not_null]
+          - name: _source_file
+            description: Archivo CSV de origen, con su fecha de descarga.
+            data_tests: [not_null]
+      - name: afluencia_desglosada
+        description: Afluencia por fecha, línea y medio de acceso desde 2021-01-01.
+        columns: *auditoria

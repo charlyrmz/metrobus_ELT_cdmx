@@ -12,7 +12,8 @@ No necesita servidores ni Docker.
 | 2. Extract | Lista |
 | 3. Perfilado | Lista |
 | 4. Load | Lista |
-| 5–7. Modelos dbt (staging, intermediate, marts) | Pendiente |
+| 5. Staging (dbt) | Lista |
+| 6–7. Intermediate y marts (dbt) | Pendiente |
 | 8. Análisis | Pendiente |
 | 9–10. Documentación y CI | Pendiente |
 

@@ -1,0 +1,48 @@
+version: 2
+
+# Las pruebas de datos revisan lo que llegó; estas revisan la lógica con casos inventados,
+# incluidos los que la fuente todavía no ha traído.
+unit_tests:
+  - name: simple_limpia_lineas_y_afluencia
+    model: stg_afluencia_simple
+    given:
+      - input: source('raw', 'afluencia_simple')
+        rows:
+          - {fecha: "2020-01-01", linea: "Línea 1", afluencia: "NaN"}
+          - {fecha: "2020-01-02", linea: "linea 1", afluencia: "100"}
+          - {fecha: "2020-01-03", linea: " LINEA  1 ", afluencia: "100.6"}
+          - {fecha: "2020-01-04", linea: "Linea 1", afluencia: "NaN"}
+          - {fecha: "2020-01-05", linea: "Línea 1", afluencia: "abc"}
+          - {fecha: "2020-01-06", linea: "Línea 1", afluencia: "-5"}
+          - {fecha: "2020-01-07", linea: "Línea 1", afluencia: "0"}
+          - {fecha: "2020-13-01", linea: "Línea 2", afluencia: "7"}
+          - {fecha: "2020-01-08", linea: "Metro 1", afluencia: "7"}
+    # Un NaN previo al primer dato (2020-01-01) es previo a la operación; uno posterior
+    # (2020-01-04) es un dato faltante y queda sin explicar.
+    expect:
+      rows:
+        - {fecha: "2020-01-01", linea_id: 1, linea: "LÍNEA 1", afluencia: null, es_estimado: false, es_previa_operacion: true, es_valida: false}
+        - {fecha: "2020-01-02", linea_id: 1, linea: "LÍNEA 1", afluencia: 100, es_estimado: false, es_previa_operacion: false, es_valida: true}
+        - {fecha: "2020-01-03", linea_id: 1, linea: "LÍNEA 1", afluencia: 101, es_estimado: true, es_previa_operacion: false, es_valida: true}
+        - {fecha: "2020-01-04", linea_id: 1, linea: "LÍNEA 1", afluencia: null, es_estimado: false, es_previa_operacion: false, es_valida: false}
+        - {fecha: "2020-01-05", linea_id: 1, linea: "LÍNEA 1", afluencia: null, es_estimado: false, es_previa_operacion: false, es_valida: false}
+        - {fecha: "2020-01-06", linea_id: 1, linea: "LÍNEA 1", afluencia: -5, es_estimado: false, es_previa_operacion: false, es_valida: false}
+        - {fecha: "2020-01-07", linea_id: 1, linea: "LÍNEA 1", afluencia: 0, es_estimado: false, es_previa_operacion: false, es_valida: true}
+        - {fecha: null, linea_id: 2, linea: "LÍNEA 2", afluencia: 7, es_estimado: false, es_previa_operacion: false, es_valida: false}
+        - {fecha: "2020-01-08", linea_id: null, linea: null, afluencia: 7, es_estimado: false, es_previa_operacion: false, es_valida: false}
+
+  - name: desglosada_limpia_medio_y_afluencia
+    model: stg_afluencia_desglosada
+    given:
+      - input: source('raw', 'afluencia_desglosada')
+        rows:
+          - {fecha: "2025-01-01", linea: "Línea 4", tipo_pago: "Prepago", afluencia: "30001.00407"}
+          - {fecha: "2025-01-01", linea: "linea 4", tipo_pago: " gratuidad ", afluencia: "2044"}
+          - {fecha: "2025-01-02", linea: "Linea 4", tipo_pago: "Prepago", afluencia: "NaN"}
+          - {fecha: "2025-01-02", linea: "Linea 4", tipo_pago: null, afluencia: "5"}
+    expect:
+      rows:
+        - {fecha: "2025-01-01", linea_id: 4, medio_acceso: PREPAGO, afluencia: 30001, es_estimado: true, es_valida: true}
+        - {fecha: "2025-01-01", linea_id: 4, medio_acceso: GRATUIDAD, afluencia: 2044, es_estimado: false, es_valida: true}
+        - {fecha: "2025-01-02", linea_id: 4, medio_acceso: PREPAGO, afluencia: null, es_estimado: false, es_valida: false}
+        - {fecha: "2025-01-02", linea_id: 4, medio_acceso: null, afluencia: 5, es_estimado: false, es_valida: false}
