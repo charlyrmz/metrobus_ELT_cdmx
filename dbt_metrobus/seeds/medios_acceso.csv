@@ -1,0 +1,4 @@
+medio_acceso_id,medio_acceso,descripcion,es_desglosado
+1,PREPAGO,Pago con Tarjeta Única de Movilidad Integrada,true
+2,GRATUIDAD,"Acceso gratuito: personas adultas mayores, personas con discapacidad y niños menores de 5 años",true
+3,NO DESGLOSADO,Total de la base Simple: la fuente no separa por medio de acceso antes de 2021,false

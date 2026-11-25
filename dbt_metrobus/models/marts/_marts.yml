@@ -1,0 +1,258 @@
+version: 2
+
+models:
+  - name: dim_fecha
+    description: >
+      Calendario. **Grano:** un día. Cubre años completos, así que incluye días futuros del último
+      año con datos. Los festivos son los descansos obligatorios de la Ley Federal del Trabajo; no
+      incluye Semana Santa ni jornadas electorales.
+    columns:
+      - name: fecha
+        description: Llave.
+        data_tests: [not_null, unique]
+      - name: anio
+        description: Año.
+        data_tests: [not_null]
+      - name: trimestre
+        description: Trimestre, de 1 a 4.
+      - name: mes
+        description: Mes, de 1 a 12.
+      - name: nombre_mes
+        description: Nombre del mes en español.
+        data_tests: [not_null]
+      - name: inicio_mes
+        description: Primer día del mes.
+      - name: dia
+        description: Día del mes.
+      - name: dia_semana
+        description: Día de la semana ISO, 1 = lunes y 7 = domingo.
+        data_tests:
+          - accepted_values:
+              arguments: {values: [1, 2, 3, 4, 5, 6, 7], quote: false}
+      - name: nombre_dia
+        description: Nombre del día en español.
+        data_tests: [not_null]
+      - name: es_fin_de_semana
+        description: Sábado o domingo.
+        data_tests: [not_null]
+      - name: es_festivo
+        description: Descanso obligatorio oficial.
+        data_tests: [not_null]
+      - name: nombre_festivo
+        description: Nombre del festivo, o NULL.
+      - name: es_dia_habil
+        description: De lunes a viernes y no festivo.
+        data_tests: [not_null]
+
+  - name: dim_linea
+    description: Líneas del Metrobús presentes en los datos. **Grano:** una línea.
+    columns:
+      - name: linea_id
+        description: Llave. Número de la línea.
+        data_tests: [not_null, unique]
+      - name: linea
+        description: Nombre canónico.
+        data_tests: [not_null, unique]
+      - name: primera_fecha_con_datos
+        description: Primer día con afluencia. No es necesariamente la fecha de inauguración.
+        data_tests: [not_null]
+      - name: ultima_fecha_con_datos
+        description: Último día con afluencia.
+        data_tests: [not_null]
+
+  - name: dim_medio_acceso
+    description: Medios de acceso. **Grano:** un medio.
+    columns:
+      - name: medio_acceso_id
+        description: Llave.
+        data_tests: [not_null, unique]
+      - name: medio_acceso
+        description: PREPAGO, GRATUIDAD o NO DESGLOSADO.
+        data_tests: [not_null, unique]
+      - name: descripcion
+        description: Significado, según las notas del portal.
+      - name: es_desglosado
+        description: Falso para NO DESGLOSADO.
+        data_tests: [not_null]
+
+  - name: fct_afluencia_diaria
+    description: |
+      Tabla de hechos. **Grano:** fecha × línea × medio de acceso.
+
+      Antes del 2021-01-01 hay una sola fila por fecha y línea, con medio NO DESGLOSADO.
+      `afluencia` es aditiva en todas las dimensiones.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [fecha, linea_id, medio_acceso_id]
+      - dbt_utils.equal_rowcount:
+          arguments:
+            compare_model: ref('int_afluencia_unificada')
+    columns:
+      - name: afluencia_diaria_id
+        description: Llave sustituta.
+        data_tests: [not_null, unique]
+      - name: fecha
+        description: Llave foránea a dim_fecha.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_fecha'), field: fecha}
+      - name: linea_id
+        description: Llave foránea a dim_linea.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_linea'), field: linea_id}
+      - name: medio_acceso_id
+        description: Llave foránea a dim_medio_acceso.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_medio_acceso'), field: medio_acceso_id}
+      - name: afluencia
+        description: Personas que ingresaron.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0}
+      - name: es_estimado
+        description: La fuente traía decimales y se redondeó.
+        data_tests: [not_null]
+      - name: es_atipico
+        description: >
+          El total del día y la línea se aleja mucho de la mediana de 9 semanas del mismo día de la
+          semana, y no es festivo. Señala un día inusual, no necesariamente un error.
+        data_tests: [not_null]
+      - name: fuente
+        description: SIMPLE o DESGLOSADA.
+        data_tests: [not_null]
+
+  - name: mart_afluencia_mensual_linea
+    description: >
+      Agregado mensual para análisis y gráficas. **Grano:** mes × línea. Excluye los días del seed
+      exclusiones_agregados.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [inicio_mes, linea_id]
+      - dbt_utils.expression_is_true:
+          name: mart_mensual_el_desglose_suma_el_total
+          arguments:
+            expression: "afluencia_prepago is null or afluencia_prepago + afluencia_gratuidad = afluencia_total"
+    columns:
+      - name: inicio_mes
+        description: Primer día del mes.
+        data_tests: [not_null]
+      - name: anio
+        description: Año.
+      - name: mes
+        description: Mes, de 1 a 12.
+      - name: linea_id
+        description: Llave foránea a dim_linea.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_linea'), field: linea_id}
+      - name: linea
+        description: Nombre canónico.
+      - name: afluencia_total
+        description: Personas en el mes.
+        data_tests: [not_null]
+      - name: afluencia_prepago
+        description: Personas con prepago. NULL antes de 2021.
+      - name: afluencia_gratuidad
+        description: Personas con gratuidad. NULL antes de 2021.
+      - name: pct_gratuidad
+        description: Porcentaje de gratuidad. NULL antes de 2021. Ver irregularidades en docs/data_profile.md.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, max_value: 100}
+      - name: promedio_diario
+        description: Afluencia total entre días con datos.
+        data_tests: [not_null]
+      - name: promedio_dia_habil
+        description: Promedio de lunes a viernes no festivos.
+      - name: variacion_anual_pct
+        description: Cambio del promedio diario contra el mismo mes del año anterior. NULL si alguno está incompleto.
+      - name: dias_con_datos
+        description: Días que entran en el cálculo.
+      - name: dias_del_mes
+        description: Días naturales del mes.
+      - name: dias_excluidos
+        description: Días descartados por el seed exclusiones_agregados.
+      - name: es_mes_completo
+        description: Todos los días del mes entran en el cálculo.
+        data_tests: [not_null]
+
+unit_tests:
+  - name: hechos_marcan_atipicos_pero_no_festivos
+    model: fct_afluencia_diaria
+    given:
+      - input: ref('int_afluencia_unificada')
+        rows:
+          - {afluencia_unificada_id: normal, fecha: 2024-03-05, linea_id: 1, medio_acceso: PREPAGO, afluencia: 100}
+          - {afluencia_unificada_id: bajo, fecha: 2024-03-06, linea_id: 1, medio_acceso: PREPAGO, afluencia: 9}
+          - {afluencia_unificada_id: alto, fecha: 2024-03-07, linea_id: 1, medio_acceso: GRATUIDAD, afluencia: 300}
+          - {afluencia_unificada_id: festivo, fecha: 2024-10-01, linea_id: 1, medio_acceso: PREPAGO, afluencia: 9}
+          - {afluencia_unificada_id: sin_referencia, fecha: 2024-03-08, linea_id: 1, medio_acceso: PREPAGO, afluencia: 9}
+          - {afluencia_unificada_id: medio_nuevo, fecha: 2024-03-05, linea_id: 1, medio_acceso: QR, afluencia: 1}
+      - input: ref('int_afluencia_comparada')
+        rows:
+          - {fecha: 2024-03-05, linea_id: 1, cociente_contra_mediana: 1.0}
+          - {fecha: 2024-03-06, linea_id: 1, cociente_contra_mediana: 0.09}
+          - {fecha: 2024-03-07, linea_id: 1, cociente_contra_mediana: 3.0}
+          - {fecha: 2024-10-01, linea_id: 1, cociente_contra_mediana: 0.09}
+          - {fecha: 2024-03-08, linea_id: 1, cociente_contra_mediana: null}
+      - input: ref('dim_fecha')
+        rows:
+          - {fecha: 2024-03-05, es_festivo: false}
+          - {fecha: 2024-03-06, es_festivo: false}
+          - {fecha: 2024-03-07, es_festivo: false}
+          - {fecha: 2024-03-08, es_festivo: false}
+          - {fecha: 2024-10-01, es_festivo: true}
+      - input: ref('dim_medio_acceso')
+        rows:
+          - {medio_acceso_id: 1, medio_acceso: PREPAGO}
+          - {medio_acceso_id: 2, medio_acceso: GRATUIDAD}
+    expect:
+      rows:
+        - {afluencia_diaria_id: normal, medio_acceso_id: 1, es_atipico: false}
+        - {afluencia_diaria_id: bajo, medio_acceso_id: 1, es_atipico: true}
+        - {afluencia_diaria_id: alto, medio_acceso_id: 2, es_atipico: true}
+        - {afluencia_diaria_id: festivo, medio_acceso_id: 1, es_atipico: false}
+        - {afluencia_diaria_id: sin_referencia, medio_acceso_id: 1, es_atipico: false}
+        - {afluencia_diaria_id: medio_nuevo, medio_acceso_id: null, es_atipico: false}
+
+  - name: mart_mensual_excluye_y_no_inventa_desglose
+    model: mart_afluencia_mensual_linea
+    given:
+      - input: ref('fct_afluencia_diaria')
+        rows:
+          - {fecha: 2020-12-30, linea_id: 1, medio_acceso_id: 3, afluencia: 999}
+          - {fecha: 2020-12-31, linea_id: 1, medio_acceso_id: 3, afluencia: 40}
+          - {fecha: 2021-12-30, linea_id: 1, medio_acceso_id: 1, afluencia: 30}
+          - {fecha: 2021-12-30, linea_id: 1, medio_acceso_id: 2, afluencia: 10}
+          - {fecha: 2021-12-31, linea_id: 1, medio_acceso_id: 1, afluencia: 60}
+          - {fecha: 2021-12-31, linea_id: 1, medio_acceso_id: 2, afluencia: 0}
+      - input: ref('dim_fecha')
+        rows:
+          - {fecha: 2020-12-30, inicio_mes: 2020-12-01, es_dia_habil: true}
+          - {fecha: 2020-12-31, inicio_mes: 2020-12-01, es_dia_habil: true}
+          - {fecha: 2021-12-30, inicio_mes: 2021-12-01, es_dia_habil: true}
+          - {fecha: 2021-12-31, inicio_mes: 2021-12-01, es_dia_habil: false}
+      - input: ref('dim_medio_acceso')
+        rows:
+          - {medio_acceso_id: 1, medio_acceso: PREPAGO}
+          - {medio_acceso_id: 2, medio_acceso: GRATUIDAD}
+          - {medio_acceso_id: 3, medio_acceso: NO DESGLOSADO}
+      - input: ref('dim_linea')
+        rows:
+          - {linea_id: 1, linea: LÍNEA 1}
+      - input: ref('exclusiones_agregados')
+        rows:
+          - {fecha: 2020-12-30, linea_id: 1, motivo: prueba}
+    expect:
+      rows:
+        - {inicio_mes: 2020-12-01, linea_id: 1, afluencia_total: 40, afluencia_prepago: null, afluencia_gratuidad: null, pct_gratuidad: null, promedio_diario: 40, promedio_dia_habil: 40, variacion_anual_pct: null, dias_con_datos: 1, dias_del_mes: 31, dias_excluidos: 1, es_mes_completo: false}
+        - {inicio_mes: 2021-12-01, linea_id: 1, afluencia_total: 100, afluencia_prepago: 90, afluencia_gratuidad: 10, pct_gratuidad: 10, promedio_diario: 50, promedio_dia_habil: 40, variacion_anual_pct: null, dias_con_datos: 2, dias_del_mes: 31, dias_excluidos: 0, es_mes_completo: false}

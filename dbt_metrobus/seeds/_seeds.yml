@@ -1,0 +1,20 @@
+version: 2
+
+seeds:
+  - name: medios_acceso
+    description: Catálogo de medios de acceso. Descripciones tomadas de las notas del portal.
+    config:
+      column_types: {medio_acceso_id: integer, medio_acceso: varchar, descripcion: varchar, es_desglosado: boolean}
+  - name: exclusiones_agregados
+    description: >
+      Días que se conservan en los hechos pero no entran en los agregados. Es una lista explícita
+      para que cada exclusión tenga un motivo y quede en el historial de git.
+    config:
+      column_types: {fecha: date, linea_id: integer, motivo: varchar}
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [fecha, linea_id]
+    columns:
+      - name: motivo
+        data_tests: [not_null]

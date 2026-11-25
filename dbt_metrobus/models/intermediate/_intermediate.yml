@@ -65,7 +65,56 @@ models:
       - name: _source_file
         description: Archivo CSV de origen.
 
+  - name: int_afluencia_comparada
+    description: >
+      Total por fecha y línea contra la mediana de 9 semanas del mismo día de la semana. Sirve para
+      marcar atípicos en los hechos. **Grano:** fecha × línea.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [fecha, linea_id]
+    columns:
+      - name: fecha
+        description: Día de la medición.
+        data_tests: [not_null]
+      - name: linea_id
+        description: Número de la línea.
+        data_tests: [not_null]
+      - name: afluencia
+        description: Total del día, sumando los medios de acceso.
+        data_tests: [not_null]
+      - name: mediana_9_semanas
+        description: De 4 semanas antes a 4 después. Las últimas 4 semanas usan menos días.
+      - name: cociente_contra_mediana
+        description: Afluencia entre mediana. NULL si hay menos de 5 días para comparar.
+
 unit_tests:
+  - name: comparada_usa_mediana_y_exige_5_dias
+    model: int_afluencia_comparada
+    given:
+      - input: ref('int_afluencia_unificada')
+        rows:
+          # Cinco lunes seguidos; el tercero trae sus dos medios y es atípico.
+          - {fecha: 2024-01-01, linea_id: 1, afluencia: 100}
+          - {fecha: 2024-01-08, linea_id: 1, afluencia: 100}
+          - {fecha: 2024-01-15, linea_id: 1, afluencia: 900}
+          - {fecha: 2024-01-15, linea_id: 1, afluencia: 100}
+          - {fecha: 2024-01-22, linea_id: 1, afluencia: 100}
+          - {fecha: 2024-01-29, linea_id: 1, afluencia: 50}
+          # Un lunes de otra época no entra en la ventana.
+          - {fecha: 2020-01-06, linea_id: 1, afluencia: 7}
+          # Otra línea no se mezcla.
+          - {fecha: 2024-01-15, linea_id: 2, afluencia: 5}
+    expect:
+      rows:
+        - {fecha: 2020-01-06, linea_id: 1, afluencia: 7, mediana_9_semanas: 7, cociente_contra_mediana: null}
+        - {fecha: 2024-01-01, linea_id: 1, afluencia: 100, mediana_9_semanas: 100, cociente_contra_mediana: 1}
+        - {fecha: 2024-01-08, linea_id: 1, afluencia: 100, mediana_9_semanas: 100, cociente_contra_mediana: 1}
+        - {fecha: 2024-01-15, linea_id: 1, afluencia: 1000, mediana_9_semanas: 100, cociente_contra_mediana: 10}
+        - {fecha: 2024-01-22, linea_id: 1, afluencia: 100, mediana_9_semanas: 100, cociente_contra_mediana: 1}
+        - {fecha: 2024-01-29, linea_id: 1, afluencia: 50, mediana_9_semanas: 100, cociente_contra_mediana: 0.5}
+        - {fecha: 2024-01-15, linea_id: 2, afluencia: 5, mediana_9_semanas: 5, cociente_contra_mediana: null}
+
   - name: unificada_respeta_el_corte_y_descarta_invalidas
     model: int_afluencia_unificada
     overrides:

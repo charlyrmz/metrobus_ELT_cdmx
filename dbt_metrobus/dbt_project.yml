@@ -15,6 +15,9 @@ vars:
   fecha_inicio_desglosada: "2021-01-01"
   # La muestra de data/fixtures no tiene fechas continuas: la CI pasa false.
   exigir_serie_continua: true
+  # Un día es atípico si su cociente contra la mediana de 9 semanas sale de este rango.
+  atipico_cociente_minimo: 0.15
+  atipico_cociente_maximo: 2
 
 models:
   metrobus:
@@ -26,6 +29,14 @@ models:
       # Vista: es un paso interno; lo que se consulta a menudo son los marts.
       +materialized: view
       +schema: intermediate
+    marts:
+      # Tabla: se calcula una vez y se consulta muchas.
+      +materialized: table
+      +schema: marts
+
+seeds:
+  metrobus:
+    +schema: seeds
 
 flags:
   send_anonymous_usage_stats: false
