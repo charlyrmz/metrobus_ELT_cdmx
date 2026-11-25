@@ -15,7 +15,7 @@ endif
 PY := "$(BIN)/python$(EXE)"
 DBT := "$(BIN)/dbt$(EXE)"
 
-.PHONY: setup extract load transform test lint docs all
+.PHONY: setup extract load transform test lint docs analysis all
 
 setup:      ## Crea el entorno virtual e instala dependencias
 	$(PYTHON) -m venv .venv
@@ -42,5 +42,8 @@ lint:       ## Estilo de Python
 
 docs:       ## Documentación y linaje de dbt
 	cd dbt_metrobus && $(DBT) docs generate --profiles-dir .
+
+analysis:   ## Regenera las gráficas de docs/img/ a partir de los marts
+	$(PY) analysis/analizar.py
 
 all: setup extract load transform test   ## Todo, desde un clon limpio

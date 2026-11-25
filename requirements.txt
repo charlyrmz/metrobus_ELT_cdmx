@@ -11,6 +11,9 @@ duckdb==2.0.1
 dbt-core==1.12.7
 dbt-duckdb==1.11.1
 
+# Análisis
+matplotlib==3.11.2
+
 # Calidad
 pytest==9.2.0
 ruff==0.17.6
