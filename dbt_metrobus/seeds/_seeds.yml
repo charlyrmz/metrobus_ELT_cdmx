@@ -5,6 +5,15 @@ seeds:
     description: Catálogo de medios de acceso. Descripciones tomadas de las notas del portal.
     config:
       column_types: {medio_acceso_id: integer, medio_acceso: varchar, descripcion: varchar, es_desglosado: boolean}
+    columns:
+      - name: medio_acceso_id
+        description: Llave.
+      - name: medio_acceso
+        description: Nombre del medio de acceso.
+      - name: descripcion
+        description: Quién entra en esta categoría.
+      - name: es_desglosado
+        description: La fuente distingue el medio de acceso.
   - name: exclusiones_agregados
     description: >
       Días que se conservan en los hechos pero no entran en los agregados. Es una lista explícita
@@ -16,5 +25,10 @@ seeds:
           arguments:
             combination_of_columns: [fecha, linea_id]
     columns:
+      - name: fecha
+        description: Día excluido.
+      - name: linea_id
+        description: Línea excluida ese día.
       - name: motivo
+        description: Por qué se excluye.
         data_tests: [not_null]

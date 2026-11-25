@@ -38,5 +38,6 @@ select
 from simple
 full join desglosada using (fecha, linea_id)
 where
-    fecha between (select desde from traslape) and (select hasta from traslape)
+    fecha between (select traslape.desde from traslape)
+    and (select traslape.hasta from traslape)
     and coalesce(abs(simple.afluencia - desglosada.afluencia) > 1, true)

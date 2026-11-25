@@ -16,7 +16,8 @@ No necesita servidores ni Docker.
 | 6. Intermediate (dbt) | Lista |
 | 7. Marts (dbt) | Lista |
 | 8. Análisis | Lista |
-| 9–10. Documentación y CI | Pendiente |
+| 9. Documentación y calidad | Lista |
+| 10. CI y cierre | Pendiente |
 
 ## Cómo ejecutarlo
 
@@ -56,6 +57,19 @@ que de lunes a viernes.
 | 3 | 61,388,894 | 12.0 % | +5.0 % |
 | 7 | 45,434,533 | 8.9 % | +6.1 % |
 | 4 | 32,777,644 | 6.4 % | +40.1 % |
+
+## Arquitectura
+
+CSV del portal → `data/raw` → esquema `raw` de DuckDB → staging → intermediate → marts (dbt). El
+diagrama y las decisiones están en [docs/architecture.md](docs/architecture.md).
+
+![Linaje de los modelos dbt](docs/img/linaje_dbt.png)
+
+- [Diccionario de datos](docs/data_dictionary.md)
+- [Perfil de los datos crudos](docs/data_profile.md)
+- `make docs` genera el sitio de dbt; para verlo: `dbt docs serve --profiles-dir .` desde
+  `dbt_metrobus`, con el entorno virtual activo.
+- `make lint` revisa el estilo de Python (ruff) y SQL (sqlfluff).
 
 ## Fuente de datos
 

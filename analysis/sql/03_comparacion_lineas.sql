@@ -11,7 +11,7 @@ with anual as (
 ultimo as (
 
     select * from anual
-    where anio = (select max(anio) from anual)
+    where anio = (select max(todos.anio) from anual as todos)
 
 )
 

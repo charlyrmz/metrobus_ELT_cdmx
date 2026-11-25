@@ -16,13 +16,39 @@ sources:
     tables:
       - name: afluencia_simple
         description: Afluencia total por fecha y línea desde 2005-07-26.
-        columns: &auditoria
-          - name: _loaded_at
+        columns:
+          - name: fecha
+            description: Día de la medición, como AAAA-MM-DD.
+          - name: anio
+            description: Año. Redundante con fecha.
+          - name: mes
+            description: Nombre del mes en español. Redundante con fecha.
+          - name: linea
+            description: Nombre de la línea, escrito de tres formas (`Línea 1`, `Linea 1`, `linea 1`).
+          - name: afluencia
+            description: Personas. `NaN` si la línea aún no operaba; algunos valores traen decimales.
+          - &loaded_at
+            name: _loaded_at
             description: Momento de la carga, en UTC.
             data_tests: [not_null]
-          - name: _source_file
+          - &source_file
+            name: _source_file
             description: Archivo CSV de origen, con su fecha de descarga.
             data_tests: [not_null]
       - name: afluencia_desglosada
         description: Afluencia por fecha, línea y medio de acceso desde 2021-01-01.
-        columns: *auditoria
+        columns:
+          - name: fecha
+            description: Día de la medición, como AAAA-MM-DD.
+          - name: mes
+            description: Nombre del mes en español. Redundante con fecha.
+          - name: anio
+            description: Año. Redundante con fecha.
+          - name: linea
+            description: Nombre de la línea, escrito de tres formas (`Línea 1`, `Linea 1`, `linea 1`).
+          - name: tipo_pago
+            description: Medio de acceso, `Prepago` o `Gratuidad`.
+          - name: afluencia
+            description: Personas. Algunos valores traen decimales.
+          - *loaded_at
+          - *source_file

@@ -9,7 +9,7 @@ with ultimo_anio as (
         where es_mes_completo
         group by anio
         having count(distinct mes) = 12
-    )
+    ) as anios_completos
 
 ),
 
@@ -25,7 +25,7 @@ diaria as (
     inner join marts.dim_fecha as fechas on hechos.fecha = fechas.fecha
     inner join marts.dim_linea as lineas on hechos.linea_id = lineas.linea_id
     where
-        fechas.anio = (select anio from ultimo_anio)
+        fechas.anio = (select ultimo_anio.anio from ultimo_anio)
         and not fechas.es_festivo
         and not hechos.es_atipico
     group by hechos.fecha, lineas.linea, fechas.dia_semana, fechas.nombre_dia
@@ -37,7 +37,8 @@ por_dia as (
     -- Total del sistema por fecha antes de promediar: promediar líneas daría otra cosa.
     select linea, fecha, dia_semana, nombre_dia, afluencia from diaria
     union all
-    select null, fecha, dia_semana, nombre_dia, sum(afluencia)
+    select
+        null as linea, fecha, dia_semana, nombre_dia, sum(afluencia) as afluencia
     from diaria
     group by fecha, dia_semana, nombre_dia
 
@@ -47,7 +48,7 @@ select
     linea,
     dia_semana,
     nombre_dia,
-    (select anio from ultimo_anio) as anio,
+    (select ultimo_anio.anio from ultimo_anio) as anio,
     avg(afluencia) as promedio,
     100.0 * avg(afluencia)
     / (

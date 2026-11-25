@@ -1,0 +1,33 @@
+# Estilo de SQL. El templater de dbt compila cada modelo antes de revisarlo. Se ejecuta desde
+# esta carpeta (make lint) porque la ruta de la base en profiles.yml es relativa a ella.
+[sqlfluff]
+dialect = duckdb
+templater = dbt
+max_line_length = 100
+# ST06: ordenar columnas por complejidad rompería el orden lógico de los modelos.
+# LT09: un select corto se lee mejor en una línea.
+# ST07: en un full join, using evita un coalesce por cada llave.
+# AM04: en una prueba singular, select * devuelve la fila completa que falló.
+exclude_rules = ST06, LT09, ST07, AM04
+
+[sqlfluff:templater:dbt]
+project_dir = .
+profiles_dir = .
+
+[sqlfluff:indentation]
+tab_space_size = 4
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.identifiers]
+extended_capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.functions]
+extended_capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.literals]
+capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.types]
+extended_capitalisation_policy = lower
