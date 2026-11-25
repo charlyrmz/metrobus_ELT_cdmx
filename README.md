@@ -13,7 +13,8 @@ No necesita servidores ni Docker.
 | 3. Perfilado | Lista |
 | 4. Load | Lista |
 | 5. Staging (dbt) | Lista |
-| 6–7. Intermediate y marts (dbt) | Pendiente |
+| 6. Intermediate (dbt) | Lista |
+| 7. Marts (dbt) | Pendiente |
 | 8. Análisis | Pendiente |
 | 9–10. Documentación y CI | Pendiente |
 

@@ -133,6 +133,7 @@ Cociente contra la mediana móvil de 9 semanas de la misma línea y día de la s
 | Línea 4, 2026-06-01 a 2026-06-30 | promedio diario de 36.7 mil contra 82.9 mil en mayo; se recupera en la segunda quincena | servicio afectado |
 | Todas, abril de 2020 | caen entre 54 % y 69 % respecto a marzo | pandemia (real, no es error) |
 | Línea 5, septiembre de 2020 | sube 85 % en un mes y se mantiene | ampliación de la línea |
+| Líneas 1, 3, 4 y 7, 2021-01-11 a 2021-01-31 | suben 28 %, 20 %, 10 % y 40 % sobre el 1 al 14 de diciembre de 2020 (Línea 1: de 205 a 263 mil diarios); en febrero bajan, aunque la Línea 7 queda por encima | demanda desviada por el incendio en el centro de control del Metro (enero de 2021) |
 | 25-dic, 1-ene, 16-sep | suelen quedar cerca de un tercio de lo normal | festivos (real, no es error) |
 
 ### 6. Desglose por medio de acceso irregular
@@ -147,6 +148,13 @@ Cociente contra la mediana móvil de 9 semanas de la misma línea y día de la s
 - Días aislados con gratuidad casi nula, como Línea 6 el 2023-11-27 (42).
 
 El análisis por medio de acceso debe presentarse con esta advertencia.
+
+### 7. El empalme de 2021 no crea el salto de enero
+
+La Línea 1 sube 26 % entre diciembre de 2020 y enero de 2021, justo en el cambio de fuente. No lo
+causa el empalme: Simple trae los mismos valores en ambos lados, y el aumento fuerte llega el 11 de
+enero, no el día 1. Del 4 al 8 de enero la Línea 1 no pasó de 189 mil
+diarios; el lunes 11 registró 315 mil.
 
 ## Consecuencias propuestas para las siguientes fases
 

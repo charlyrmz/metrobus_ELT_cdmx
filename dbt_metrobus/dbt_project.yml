@@ -9,12 +9,23 @@ macro-paths: ["macros"]
 test-paths: ["tests"]
 clean-targets: ["target", "dbt_packages"]
 
+vars:
+  # Primer día de la base Desglosada. Antes de esta fecha se usa Simple; desde ella, Desglosada.
+  # Ver models/intermediate/_intermediate.yml.
+  fecha_inicio_desglosada: "2021-01-01"
+  # La muestra de data/fixtures no tiene fechas continuas: la CI pasa false.
+  exigir_serie_continua: true
+
 models:
   metrobus:
     staging:
       # Vista: no duplica datos y siempre refleja la última carga cruda.
       +materialized: view
       +schema: staging
+    intermediate:
+      # Vista: es un paso interno; lo que se consulta a menudo son los marts.
+      +materialized: view
+      +schema: intermediate
 
 flags:
   send_anonymous_usage_stats: false

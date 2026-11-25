@@ -1,0 +1,94 @@
+version: 2
+
+models:
+  - name: int_afluencia_unificada
+    description: |
+      Serie diaria por línea, continua desde 2005, que une las dos bases de la fuente.
+
+      **Grano:** fecha × línea × medio de acceso.
+
+      **Regla de precedencia:** Simple antes del 2021-01-01; Desglosada desde esa fecha.
+
+      **Por qué ese corte.** El portal anuncia que desde enero de 2022 lo nuevo solo aparece en
+      Desglosada. Los archivos dicen otra cosa: Desglosada empieza en 2021-01-01 y Simple se sigue
+      actualizando, con totales idénticos en todo el traslape. Cortar en 2021 da los mismos totales
+      que cortar en 2022 y conserva un año más de detalle por medio de acceso.
+
+      **Por qué no se usa Simple como relleno.** Si Desglosada perdiera un día, rellenarlo con
+      Simple ocultaría el problema. Se prefiere que una prueba avise.
+
+      **Qué filas entran.** Solo las válidas en staging. Los `NaN` previos a la operación de cada
+      línea no pasan, porque convertirlos en 0 bajaría los promedios.
+    data_tests:
+      - dbt_utils.expression_is_true:
+          name: no_desglosado_si_y_solo_si_viene_de_simple
+          arguments:
+            expression: "(fuente = 'SIMPLE') = (medio_acceso = 'NO DESGLOSADO')"
+    columns:
+      - name: afluencia_unificada_id
+        description: Llave sustituta de fecha, línea y medio de acceso.
+        data_tests: [not_null, unique]
+      - name: fecha
+        description: Día de la medición.
+        data_tests: [not_null]
+      - name: linea_id
+        description: Número de la línea.
+        data_tests: [not_null]
+      - name: linea
+        description: Nombre canónico de la línea.
+        data_tests: [not_null]
+      - name: medio_acceso
+        description: PREPAGO o GRATUIDAD; NO DESGLOSADO antes del 2021-01-01.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [PREPAGO, GRATUIDAD, NO DESGLOSADO]
+      - name: afluencia
+        description: Personas. El total diario de una línea es la suma de sus medios de acceso.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0}
+      - name: es_estimado
+        description: La fuente traía decimales y se redondeó.
+        data_tests: [not_null]
+      - name: fuente
+        description: Base de origen de la fila.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [SIMPLE, DESGLOSADA]
+      - name: _loaded_at
+        description: Momento de la carga, en UTC.
+      - name: _source_file
+        description: Archivo CSV de origen.
+
+unit_tests:
+  - name: unificada_respeta_el_corte_y_descarta_invalidas
+    model: int_afluencia_unificada
+    overrides:
+      vars: {fecha_inicio_desglosada: "2021-01-01"}
+    given:
+      - input: ref('stg_afluencia_simple')
+        rows:
+          - {fecha: 2020-12-31, linea_id: 1, linea: LÍNEA 1, afluencia: 100, es_estimado: false, es_valida: true}
+          # Previa a la operación: no entra.
+          - {fecha: 2020-12-31, linea_id: 7, linea: LÍNEA 7, afluencia: null, es_estimado: false, es_valida: false}
+          # Desde el corte manda Desglosada: no entra.
+          - {fecha: 2021-01-01, linea_id: 1, linea: LÍNEA 1, afluencia: 999, es_estimado: false, es_valida: true}
+          # Día que Desglosada no tiene: tampoco se rellena.
+          - {fecha: 2021-01-02, linea_id: 1, linea: LÍNEA 1, afluencia: 999, es_estimado: false, es_valida: true}
+      - input: ref('stg_afluencia_desglosada')
+        rows:
+          # Antes del corte manda Simple: no entra.
+          - {fecha: 2020-12-31, linea_id: 1, linea: LÍNEA 1, medio_acceso: PREPAGO, afluencia: 999, es_estimado: false, es_valida: true}
+          - {fecha: 2021-01-01, linea_id: 1, linea: LÍNEA 1, medio_acceso: PREPAGO, afluencia: 90, es_estimado: true, es_valida: true}
+          - {fecha: 2021-01-01, linea_id: 1, linea: LÍNEA 1, medio_acceso: GRATUIDAD, afluencia: 0, es_estimado: false, es_valida: true}
+          - {fecha: 2021-01-01, linea_id: 2, linea: LÍNEA 2, medio_acceso: PREPAGO, afluencia: null, es_estimado: false, es_valida: false}
+    expect:
+      rows:
+        - {fecha: 2020-12-31, linea_id: 1, medio_acceso: NO DESGLOSADO, afluencia: 100, es_estimado: false, fuente: SIMPLE}
+        - {fecha: 2021-01-01, linea_id: 1, medio_acceso: PREPAGO, afluencia: 90, es_estimado: true, fuente: DESGLOSADA}
+        - {fecha: 2021-01-01, linea_id: 1, medio_acceso: GRATUIDAD, afluencia: 0, es_estimado: false, fuente: DESGLOSADA}
