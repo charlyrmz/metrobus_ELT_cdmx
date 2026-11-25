@@ -1,6 +1,6 @@
 # ELT de afluencia diaria del Metrobús CDMX
 
-[![CI](https://github.com/charlyrmz/elt-metrobus-cdmx/actions/workflows/ci.yml/badge.svg)](https://github.com/charlyrmz/elt-metrobus-cdmx/actions/workflows/ci.yml)
+[![CI](https://github.com/charlyrmz/metrobus_ELT_cdmx/actions/workflows/ci.yml/badge.svg)](https://github.com/charlyrmz/metrobus_ELT_cdmx/actions/workflows/ci.yml)
 
 Pipeline **ELT** con **DuckDB** y **dbt**: descarga 21 años de datos abiertos del Metrobús, los carga
 crudos a un warehouse local y los transforma ahí mismo con SQL versionado y probado. Corre con un
@@ -63,8 +63,8 @@ la fuente no lo dice.
 Requisitos: Git, Python 3.12 o 3.13 y `make` (en Windows: `winget install ezwinports.make`).
 
 ```bash
-git clone https://github.com/charlyrmz/elt-metrobus-cdmx.git
-cd elt-metrobus-cdmx
+git clone https://github.com/charlyrmz/metrobus_ELT_cdmx.git
+cd metrobus_ELT_cdmx
 make all
 ```
 
@@ -138,8 +138,6 @@ motivaron, en [docs/data_profile.md](docs/data_profile.md). Linaje generado por 
 ## Mejoras futuras
 
 - **Orquestación** con Dagster o Airflow: una corrida mensual, con aviso si falla la frescura o una prueba.
-- **Versión BigQuery:** otro perfil de dbt y otra carga. Hay que adaptar el SQL propio de DuckDB, como
-  `isodow`, `filter (where …)` y `median` sobre ventanas.
 - **Carga incremental** con ventana de reproceso, por las correcciones retroactivas, o *snapshots* para
   conservar qué decía cada versión de la fuente.
 
@@ -150,7 +148,28 @@ Secretaría de Movilidad (SEMOVI), Portal de Datos Abiertos de la Ciudad de Méx
 Licencia de los datos: **CC-BY-4.0-ESP**. Este proyecto los limpia y agrega; los resultados no son
 oficiales. `data/fixtures` contiene una muestra de esos datos. El código es [MIT](LICENSE).
 
-## Cómo se hizo
+## Cómo se construyó
 
-Proyecto desarrollado en *pair programming* con [Claude Code](https://claude.com/claude-code).
-Yo definí la arquitectura, las reglas de negocio y los criterios de aceptación, y revisé cada fase.
+Desarrollé este proyecto en *pair programming* con [Claude Code](https://claude.com/claude-code)
+(Anthropic). Yo definí el alcance, la fuente de datos, la arquitectura ELT, las fases y los criterios de
+aceptación; aprobé las reglas de negocio y validé cada fase antes de pasar a la siguiente. Claude Code
+escribió código, pruebas y documentación a partir de esa especificación, y explicó el porqué de cada
+decisión.
+
+La regla principal fue inspeccionar los datos antes de modelar y no confiar en lo que dice la
+documentación. Varias de las decisiones más importantes salieron de ahí:
+
+- **El corte entre fuentes:** el portal anuncia el cambio a la base Desglosada en 2022, pero los archivos
+  se traslapan desde 2021 con totales idénticos. Cortar en 2021 conserva un año más de detalle.
+- **Una columna que no existe:** las notas del portal dicen que el total está en `afluencia_total`. El
+  archivo no la trae: hay una fila por medio de acceso y el total se obtiene sumando.
+- **El `NaN` que contamina sumas:** en DuckDB, `cast('NaN' as double)` no da NULL. Una sola fila así
+  convierte en `NaN` la suma de toda la columna, sin ningún error.
+- **Filas que desaparecen:** con la autodetección activa, DuckDB puede saltarse filas de un CSV mal
+  formado sin avisar. La carga declara las columnas para que ese archivo falle.
+- **Siete líneas, 21 nombres:** la fuente escribe la misma línea como `Línea 1`, `Linea 1` y `linea 1`.
+  Pasar todo a mayúsculas no basta, porque el acento las sigue separando.
+- **Un día que vale por doce:** el primer registro de la serie es unas 12.5 veces lo normal. Se conserva
+  en los hechos, pero se excluye del agregado mensual con su motivo escrito.
+
+Cada una de estas decisiones está documentada en el repositorio y cubierta por pruebas.
