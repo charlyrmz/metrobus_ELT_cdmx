@@ -10,7 +10,7 @@ No necesita servidores ni Docker.
 |---|---|
 | 1. Andamiaje | Lista |
 | 2. Extract | Lista |
-| 3. Perfilado | Pendiente |
+| 3. Perfilado | Lista |
 | 4. Load | Pendiente |
 | 5–7. Modelos dbt (staging, intermediate, marts) | Pendiente |
 | 8. Análisis | Pendiente |
