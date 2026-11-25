@@ -1,0 +1,46 @@
+# Funciona en Linux, macOS y Windows. En Windows, make se instala con:
+#   winget install ezwinports.make
+# Para usar otro intérprete: make setup PYTHON=python3.12
+
+ifeq ($(OS),Windows_NT)
+PYTHON ?= py -3.13
+BIN := $(CURDIR)/.venv/Scripts
+EXE := .exe
+else
+PYTHON ?= python3
+BIN := $(CURDIR)/.venv/bin
+EXE :=
+endif
+
+PY := "$(BIN)/python$(EXE)"
+DBT := "$(BIN)/dbt$(EXE)"
+
+.PHONY: setup extract load transform test lint docs all
+
+setup:      ## Crea el entorno virtual e instala dependencias
+	$(PYTHON) -m venv .venv
+	$(PY) -m pip install --quiet --upgrade pip
+	$(PY) -m pip install --quiet -r requirements.txt
+	$(PY) -m pip install --quiet --no-deps -e .
+	cd dbt_metrobus && $(DBT) deps --profiles-dir .
+
+extract:    ## E: descarga los CSV del portal a data/raw/
+	$(PY) -m metrobus_elt extract
+
+load:       ## L: carga los CSV sin transformar al esquema raw de DuckDB
+	$(PY) -m metrobus_elt load
+
+transform:  ## T: construye y prueba los modelos dbt
+	cd dbt_metrobus && $(DBT) build --profiles-dir .
+
+test:       ## Pruebas de Python (sin red)
+	$(PY) -m pytest
+
+lint:       ## Estilo de Python
+	$(PY) -m ruff check .
+	$(PY) -m ruff format --check .
+
+docs:       ## Documentación y linaje de dbt
+	cd dbt_metrobus && $(DBT) docs generate --profiles-dir .
+
+all: setup extract load transform test   ## Todo, desde un clon limpio

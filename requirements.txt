@@ -1,0 +1,16 @@
+# Versiones verificadas en PyPI el 2026-11-24 y probadas juntas
+# (dbt build + docs + freshness + dbt_utils sobre DuckDB 2.0.1, Python 3.13).
+
+# Extract
+requests==2.34.2
+
+# Load + warehouse
+duckdb==2.0.1
+
+# Transform
+dbt-core==1.12.7
+dbt-duckdb==1.11.1
+
+# Calidad
+pytest==9.2.0
+ruff==0.17.6

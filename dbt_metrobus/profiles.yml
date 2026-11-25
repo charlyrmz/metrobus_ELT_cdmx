@@ -1,0 +1,10 @@
+# El perfil vive en el repo (y no en ~/.dbt) porque DuckDB es un archivo local
+# sin credenciales: así el proyecto corre recién clonado.
+metrobus:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('METROBUS_DUCKDB_PATH', '../warehouse/metrobus.duckdb') }}"
+      schema: main
+      threads: 4

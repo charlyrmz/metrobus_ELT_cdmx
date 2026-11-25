@@ -1,0 +1,25 @@
+# Hace que src/metrobus_elt sea instalable (`pip install -e .`), para poder correr
+# `python -m metrobus_elt` sin manipular PYTHONPATH. Las versiones fijas viven en
+# requirements.txt.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "metrobus-elt"
+version = "0.1.0"
+description = "ELT de la afluencia diaria del Metrobús CDMX con DuckDB y dbt"
+requires-python = ">=3.11"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

@@ -1,0 +1,29 @@
+# Datos crudos y warehouse: se regeneran con `make all`, nunca se versionan
+data/raw/*
+!data/raw/.gitkeep
+warehouse/*
+!warehouse/.gitkeep
+*.duckdb
+*.duckdb.wal
+
+# dbt
+target/
+dbt_packages/
+logs/
+.user.yml
+
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Editores y sistema operativo
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secretos
+.env
