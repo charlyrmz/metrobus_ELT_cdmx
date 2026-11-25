@@ -30,3 +30,8 @@ make all       # setup + extract + load + transform + test
 [Afluencia diaria de Metrobús CDMX](https://datos.cdmx.gob.mx/dataset/afluencia-diaria-de-metrobus-cdmx),
 Secretaría de Movilidad (SEMOVI), Portal de Datos Abiertos de la Ciudad de México.
 Licencia de los datos: **CC-BY-4.0-ESP**. El código de este repositorio es MIT.
+
+## Cómo se hizo
+
+Proyecto desarrollado en *pair programming* con [Claude Code](https://claude.com/claude-code).
+Yo definí la arquitectura, las reglas de negocio y los criterios de aceptación, y revisé cada fase.
