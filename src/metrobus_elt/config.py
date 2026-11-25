@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-RAW_DIR = PROJECT_ROOT / "data" / "raw"
+# Las variables de entorno permiten que la CI apunte a data/fixtures y a otra base.
+RAW_DIR = Path(os.environ.get("METROBUS_RAW_DIR", PROJECT_ROOT / "data" / "raw"))
 DUCKDB_PATH = Path(
     os.environ.get("METROBUS_DUCKDB_PATH", PROJECT_ROOT / "warehouse" / "metrobus.duckdb")
 )
@@ -54,3 +55,6 @@ RESOURCES = (
         "Afluencia Diaria del Metrobús (Simple)",
     ),
 )
+
+# Recursos que Load lleva al warehouse (los diccionarios son documentación, no datos).
+RAW_TABLES = ("afluencia_simple", "afluencia_desglosada")

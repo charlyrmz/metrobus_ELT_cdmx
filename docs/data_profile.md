@@ -47,7 +47,7 @@ En este documento se separan los **hechos** (medidos en los archivos) de las **h
 | afluencia | DOUBLE | **BIGINT** |
 
 La inferencia se basa en una muestra. En Desglosada propone BIGINT aunque hay 57 valores con
-decimales más abajo. Por eso la carga usa `all_varchar = true` y los casts ocurren en staging.
+decimales más abajo. Por eso la carga declara todas las columnas como VARCHAR y los casts ocurren en staging.
 
 ## Los diccionarios no describen los archivos
 

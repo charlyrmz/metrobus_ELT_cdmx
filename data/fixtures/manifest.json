@@ -1,0 +1,12 @@
+{
+  "afluencia_simple": {
+    "file": "afluencia_simple.csv",
+    "size_bytes": 4541,
+    "sha256": "487ef69b8e45f0f9d2887f3d44b832e9cab4a237ada380eead0f4d5432ccda4e"
+  },
+  "afluencia_desglosada": {
+    "file": "afluencia_desglosada.csv",
+    "size_bytes": 5833,
+    "sha256": "1de21de74430e7d7a90a7e7e66fab6b8efe9231c0f280f56faf4e728219f3469"
+  }
+}
