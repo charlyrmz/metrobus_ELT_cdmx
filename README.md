@@ -4,26 +4,17 @@
 
 Pipeline **ELT** con **DuckDB** y **dbt**: descarga 21 años de datos abiertos del Metrobús, los carga
 crudos a un warehouse local y los transforma ahí mismo con SQL versionado y probado. Corre con un
-comando, sin servidores ni Docker.
+comando, sin servidores ni Docker. Existe para comparar en la práctica un ELT con el ETL de mi
+[proyecto anterior](https://github.com/charlyrmz/Proyecto-ETL-CSV-a-BigQuery) y para responder con
+datos cómo se recuperó el sistema después de la pandemia.
 
-```mermaid
-flowchart LR
-    ckan["Portal de datos<br/>API CKAN"] -->|Extract| archivos["data/raw<br/>CSV"]
-    archivos -->|Load| raw["raw<br/>todo como texto"]
-    subgraph D["DuckDB"]
-        raw -->|Transform| staging["staging<br/>limpieza"]
-        staging --> intermediate["intermediate<br/>reglas"]
-        intermediate --> marts["marts<br/>modelo estrella"]
-    end
-    marts --> analisis["análisis"]
-```
+**Stack:** Python · DuckDB · dbt · pytest · ruff · sqlfluff · GitHub Actions
 
 | | |
 |---|---|
 | **Datos** | 84 mil filas crudas, 7 líneas, de julio de 2005 a octubre de 2026 |
 | **Modelo** | 1 tabla de hechos, 3 dimensiones y 1 agregado mensual |
 | **Calidad** | 103 pruebas de datos y 6 unitarias en dbt, 44 de Python |
-| **Herramientas** | Python, DuckDB, dbt, pytest, ruff, sqlfluff, GitHub Actions |
 
 ## Qué dicen los datos
 
@@ -58,30 +49,95 @@ que de lunes a viernes.
 El salto de la Línea 5 empieza en septiembre de 2020; es probable que se deba a su ampliación, aunque
 la fuente no lo dice.
 
-## Cómo ejecutarlo
+## Arquitectura
 
-Requisitos: Git, Python 3.12 o 3.13 y `make` (en Windows: `winget install ezwinports.make`).
-
-```bash
-git clone https://github.com/charlyrmz/metrobus_ELT_cdmx.git
-cd metrobus_ELT_cdmx
-make all
+```mermaid
+flowchart LR
+    ckan["Portal de datos<br/>API CKAN"] -->|Extract| archivos["data/raw<br/>CSV"]
+    archivos -->|Load| raw["raw<br/>todo como texto"]
+    subgraph D["DuckDB"]
+        raw -->|Transform| staging["staging<br/>limpieza"]
+        staging --> intermediate["intermediate<br/>reglas"]
+        intermediate --> marts["marts<br/>modelo estrella"]
+    end
+    marts --> analisis["análisis"]
 ```
 
-`make all` crea el entorno virtual, instala, descarga, carga, transforma y prueba. El resultado queda en
-`warehouse/metrobus.duckdb`. En Linux y macOS usa `python3`; para otro intérprete:
-`make all PYTHON=python3.12`.
+Extract y Load están en Python; Transform, en dbt. Qué hace cada capa y cómo se materializa está en
+[docs/architecture.md](docs/architecture.md). Linaje generado por dbt:
 
-| Comando | Qué hace |
-|---|---|
-| `make setup` | Entorno virtual y dependencias |
-| `make extract` / `load` / `transform` | Cada etapa por separado |
-| `make test` | Pruebas de Python, sin red |
-| `make lint` | Estilo de Python y SQL |
-| `make docs` | Sitio de dbt y [diccionario de datos](docs/data_dictionary.md) |
-| `make analysis` | Regenera las gráficas |
+![Linaje de los modelos dbt](docs/img/linaje_dbt.png)
 
-## ELT y ETL: en qué se diferencia de mi proyecto anterior
+```text
+metrobus_ELT_cdmx/
+├── src/metrobus_elt/
+│   ├── cli.py                  # Línea de comandos: python -m metrobus_elt extract|load|all
+│   ├── config.py               # Rutas, URLs y parámetros; las rutas se cambian con variables de entorno
+│   ├── extract.py              # E: descarga los CSV a data/raw/ y registra URL, tamaño y SHA-256
+│   └── load.py                 # L: copia los CSV al esquema raw de DuckDB, todo como texto
+├── dbt_metrobus/
+│   ├── models/staging/         # Un modelo por fuente: tipos, nombre canónico y banderas de calidad
+│   ├── models/intermediate/    # Serie unificada (qué fuente manda) y comparación con la mediana
+│   ├── models/marts/           # Hechos diarios, dimensiones y agregado mensual
+│   ├── macros/limpieza.sql     # numero_de_linea y a_decimal: limpieza reutilizable
+│   ├── seeds/                  # Catálogo de medios de acceso y días excluidos con su motivo
+│   ├── tests/                  # Pruebas singulares de negocio (cortes, huecos, totales)
+│   └── profiles.yml            # Conexión a DuckDB, versionada porque no lleva secretos
+├── analysis/
+│   ├── sql/                    # Las cuatro consultas del análisis
+│   ├── analizar.py             # Ejecuta las consultas y dibuja las gráficas de docs/img/
+│   └── perfilar_raw.py         # Reproduce las cifras de docs/data_profile.md
+├── scripts/generar_diccionario.py  # Genera docs/data_dictionary.md desde los artefactos de dbt
+├── tests/
+│   ├── test_extract.py         # Extract con respuestas simuladas, sin red
+│   ├── test_load.py            # Load sobre la muestra
+│   └── crear_fixtures.py       # Regenera la muestra copiando filas reales de data/raw
+├── data/fixtures/              # Muestra real de la fuente para pruebas y CI
+├── docs/                       # Arquitectura, perfil de datos, diccionario e imágenes
+├── .github/workflows/ci.yml    # Integración continua
+├── requirements.txt            # Dependencias con versión exacta
+└── Makefile                    # setup, extract, load, transform, test, lint, docs, analysis, all
+```
+
+## Fuente de datos
+
+[Afluencia diaria de Metrobús CDMX](https://datos.cdmx.gob.mx/dataset/afluencia-diaria-de-metrobus-cdmx),
+Secretaría de Movilidad (SEMOVI), Portal de Datos Abiertos de la Ciudad de México. Se descarga con la
+API CKAN del portal: dos CSV de datos en UTF-8, separados por comas, con el histórico completo en
+cada publicación. Extract también guarda sus dos diccionarios, pero no se cargan al warehouse.
+
+| | Simple | Desglosada |
+|---|---|---|
+| Filas | 54,376 | 29,820 |
+| Rango | 2005-07-26 a 2026-10-31 | 2021-01-01 a 2026-10-31 |
+| Grano | fecha × línea (7 filas por día) | fecha × línea × tipo de pago (14 por día) |
+
+| Columna | Archivo | Formato en la fuente | Significado |
+|---|---|---|---|
+| `fecha` | ambos | `AAAA-MM-DD` | Día de operación |
+| `anio` | ambos | entero | Año (el diccionario del portal lo llama `ano`) |
+| `mes` | ambos | texto, `Enero`… | Mes en español |
+| `linea` | ambos | texto: `Línea 1`, `linea 1` o `Linea 1` | Línea de Metrobús, 1 a 7 |
+| `tipo_pago` | Desglosada | `Prepago` o `Gratuidad` | Medio de acceso |
+| `afluencia` | ambos | entero o decimal; `NaN` solo en Simple | Pasajeros del día |
+
+El orden de las columnas difiere: Simple trae `fecha, anio, mes, …` y Desglosada, `fecha, mes, anio, …`.
+No afecta, porque Load toma los nombres del encabezado de cada archivo.
+
+Los diccionarios del portal no describen bien los archivos: mencionan columnas que no existen
+(`afluencia_total`, `estacion`) y un formato ancho que en realidad es largo. El
+[perfil de datos](docs/data_profile.md) documenta cada diferencia y el
+[diccionario de datos](docs/data_dictionary.md) describe las tablas que produce el pipeline.
+
+**Licencia de los datos:** CC-BY-4.0-ESP. Este proyecto los limpia y agrega; los resultados no son
+oficiales. `data/fixtures` contiene una muestra de esos datos. El código es [MIT](LICENSE).
+
+## Decisiones de diseño
+
+Las razones completas están en [docs/architecture.md](docs/architecture.md) y los hallazgos que las
+motivaron, en [docs/data_profile.md](docs/data_profile.md).
+
+### ELT en lugar de ETL
 
 En un **ETL** los datos se limpian antes de llegar a la base. En un **ELT** se cargan crudos y se
 transforman dentro del warehouse. Hice uno de cada uno para comparar:
@@ -100,27 +156,183 @@ transforman dentro del warehouse. Hice uno de cada uno para comparar:
 seguido. ETL, si hay datos que no deben guardarse crudos (por ejemplo, personales) o si la limpieza no
 se expresa bien en SQL.
 
-## Decisiones de diseño
+### Todo entra como texto
 
-- **Todo entra como texto.** La fuente mezcla enteros, decimales y la palabra `NaN`. Los tipos se
-  asignan en staging, donde se pueden corregir sin volver a descargar.
-- **Dos fuentes, una serie.** La base Simple cubre hasta 2020 y la Desglosada desde 2021. El portal
-  anuncia el cambio en 2022, pero los archivos muestran totales idénticos desde 2021; una prueba avisa
-  si dejan de coincidir.
-- **Grano fecha × línea × medio de acceso.** Antes de 2021 se usa `NO DESGLOSADO`, así nadie se cuenta
-  dos veces.
-- **`NaN` no es cero.** Significa que la línea aún no operaba. Contarlo como cero bajaría los promedios.
-- **Los atípicos se marcan, no se borran.** El agregado mensual excluye un solo día, con su motivo
-  escrito en un seed.
-- **Recarga completa.** La fuente publica todo el histórico y puede corregir el pasado; además, la carga
-  tarda menos de un segundo.
+La fuente mezcla enteros, decimales y la palabra `NaN`. La inferencia de DuckDB, que usa una muestra,
+propone `BIGINT` para la afluencia de Desglosada aunque más abajo hay 57 valores con decimales; una
+carga con tipos fallaría o perdería filas sin avisar. Por eso la carga declara todas las columnas como
+`VARCHAR` y los tipos se asignan en staging, donde se pueden corregir sin volver a descargar.
 
-Las razones completas están en [docs/architecture.md](docs/architecture.md) y los hallazgos que las
-motivaron, en [docs/data_profile.md](docs/data_profile.md). Linaje generado por dbt:
+La carga también apaga la autodetección (`auto_detect = false`): con ella activa, DuckDB puede saltarse
+filas de un CSV mal formado sin avisar. Con las columnas declaradas, un archivo roto hace fallar la
+carga en lugar de llegar incompleto.
 
-![Linaje de los modelos dbt](docs/img/linaje_dbt.png)
+### Dos fuentes, una serie: corte el 2021-01-01
 
-## Limitaciones
+La base Simple cubre desde 2005 y la Desglosada, desde 2021. El portal anuncia el cambio en 2022, pero
+los archivos se traslapan desde 2021 con totales idénticos:
+
+| Año | Pares fecha × línea | Sin pareja | Distintos |
+|---|---:|---:|---:|
+| 2021 | 2,555 | 0 | 0 |
+| 2022 | 2,555 | 0 | 0 |
+| 2023 | 2,555 | 0 | 0 |
+| 2024 | 2,562 | 0 | 0 |
+| 2025 | 2,555 | 0 | 0 |
+| 2026 | 2,128 | 0 | 0 |
+
+Cortar en 2021 conserva un año más de desglose. No se rellena una fuente con la otra: si a Desglosada
+le faltara un día, usar Simple ocultaría el problema. Una prueba (`assert_simple_y_desglosada_coinciden`)
+avisa si dejan de coincidir.
+
+### Grano fecha × línea × medio de acceso
+
+Es el detalle más fino disponible. Antes de 2021 no hay desglose y se usa el medio `NO DESGLOSADO`, así
+la suma nunca cuenta dos veces a nadie.
+
+| medio_acceso_id | medio_acceso | es_desglosado |
+|---:|---|---|
+| 1 | PREPAGO | true |
+| 2 | GRATUIDAD | true |
+| 3 | NO DESGLOSADO | false |
+
+### `NaN` no es cero
+
+Los 17,227 `NaN` de Simple (31.7 % de las filas) son un bloque continuo antes del primer dato de cada
+línea: la línea aún no operaba. Contarlos como cero bajaría los promedios, así que se marcan en staging
+(`es_previa_operacion`) y no llegan a los hechos.
+
+Hay además una trampa: en DuckDB, `cast('NaN' as double)` no da NULL, sino el número especial NaN, que
+convierte en NaN cualquier `sum` o `max` sin dar error. La limpieza convierte a `decimal`, donde `NaN`
+no es un número válido:
+
+```sql
+{% macro a_decimal(columna) -%}
+    try_cast(trim({{ columna }}) as decimal(18, 6))
+{%- endmacro %}
+```
+
+### Siete líneas, 21 nombres
+
+| Forma | Periodo |
+|---|---|
+| `Línea N` | 2005-07-26 a 2026-06-30, salvo 2023 |
+| `linea N` | todo 2023 |
+| `Linea N` | desde 2026-07-01 |
+
+Pasar todo a mayúsculas no basta, porque el acento las sigue separando. La llave `linea_id` se extrae
+del número y el nombre canónico es `LÍNEA N` (macro `numero_de_linea`, aplicada a la columna `linea`):
+
+```sql
+try_cast(
+    regexp_extract(strip_accents(lower(trim(linea))), '^linea +([0-9]+)$', 1) as integer
+)
+```
+
+### Los atípicos se marcan, no se borran
+
+Un día se compara contra la mediana móvil de 9 semanas de la misma línea y día de la semana. La tabla
+de hechos conserva lo que publicó la fuente, con la bandera `es_atipico`. El agregado mensual excluye
+un solo día, con su motivo escrito en un seed:
+
+| fecha | linea_id | motivo |
+|---|---:|---|
+| 2005-07-26 | 1 | Primer dato de la serie: unas 12.5 veces lo normal. Parece un acumulado desde la apertura. |
+
+Los 57 valores con decimales (Línea 4, siempre `Prepago`) se redondean de forma explícita y se marcan
+con `es_estimado`, porque un cast a entero redondea sin avisar.
+
+### Recarga completa
+
+La fuente publica todo el histórico en cada archivo y puede corregir fechas pasadas. Reemplazar todo
+garantiza que no queden valores viejos y da el mismo resultado aunque se ejecute varias veces; además,
+la carga tarda menos de un segundo. `data/raw` conserva las descargas con fecha por si hace falta
+consultar una versión anterior.
+
+## Cómo ejecutarlo
+
+### Instalación
+
+Requisitos: Git, Python 3.12 o 3.13 y `make` (en Windows: `winget install ezwinports.make`).
+
+```bash
+git clone https://github.com/charlyrmz/metrobus_ELT_cdmx.git
+cd metrobus_ELT_cdmx
+```
+
+No hace falta configurar credenciales: el portal es público y DuckDB es un archivo local.
+
+### Ejecución
+
+```bash
+make all
+```
+
+`make all` crea el entorno virtual, instala, descarga, carga, transforma y prueba. El resultado queda en
+`warehouse/metrobus.duckdb`. En Linux y macOS el Makefile usa `python3` por defecto, y en Windows,
+`py -3.13`; para otro intérprete: `make all PYTHON=python3.12`. Como `all` incluye `setup`, el
+intérprete se indica en `make all` y no en un `make setup` previo.
+
+| Comando | Qué hace |
+|---|---|
+| `make setup` | Entorno virtual y dependencias |
+| `make extract` / `load` / `transform` | Cada etapa por separado |
+| `make test` | Pruebas de Python, sin red |
+| `make lint` | Estilo de Python y SQL |
+| `make docs` | Sitio de dbt y [diccionario de datos](docs/data_dictionary.md) |
+| `make analysis` | Regenera las gráficas |
+
+### Sin conexión, con la muestra
+
+`data/fixtures` trae unas 250 filas reales, elegidas por contener los casos raros del perfil de datos.
+Dos variables de entorno apuntan el pipeline a ella. La muestra tiene días sueltos, así que se
+desactiva la prueba que exige una serie sin huecos:
+
+En bash (Linux, macOS o Git Bash):
+
+```bash
+export METROBUS_RAW_DIR="$PWD/data/fixtures"
+export METROBUS_DUCKDB_PATH="$PWD/warehouse/muestra.duckdb"
+make load
+make transform DBT_ARGS="--vars '{exigir_serie_continua: false}'"
+```
+
+En PowerShell, si no hay un `sh` en el PATH, `make` ejecuta las recetas con `cmd.exe`, que no agrupa
+con comillas simples. Por eso ahí `DBT_ARGS` va como variable de entorno y con comillas dobles:
+
+```powershell
+$env:METROBUS_RAW_DIR = "$PWD/data/fixtures"
+$env:METROBUS_DUCKDB_PATH = "$PWD/warehouse/muestra.duckdb"
+$env:DBT_ARGS = '--vars "{exigir_serie_continua: false}"'
+make load
+make transform
+```
+
+### Pruebas
+
+`make test` corre pytest (Extract con respuestas simuladas y Load sobre la muestra) y `make transform`
+corre las pruebas de dbt junto con los modelos. Qué vigila cada prueba está en la tabla de calidad de
+[docs/architecture.md](docs/architecture.md#calidad).
+
+## Integración continua
+
+[GitHub Actions](.github/workflows/ci.yml) corre en cada push a `main`, en cada pull request y a mano
+desde la pestaña Actions (`workflow_dispatch`), con
+Python 3.12 y 3.13 en Ubuntu:
+
+1. `make setup`
+2. `make lint`: ruff y sqlfluff
+3. `make test`: pytest
+4. `make load` y `make transform` sobre `data/fixtures`
+5. `make docs` y `git diff --exit-code docs/data_dictionary.md`: falla si el diccionario no se
+   regeneró después de cambiar un modelo
+
+La CI usa la muestra y no el portal, para que una caída o un cambio en la fuente no la rompa. El
+workflow solo tiene permiso de lectura sobre el repositorio.
+
+## Próximos pasos
+
+### Limitaciones actuales
 
 - **Las dos fuentes no son independientes.** Es probable que Simple se genere a partir de Desglosada. Que
   coincidan demuestra consistencia, no que los datos sean correctos.
@@ -135,18 +347,11 @@ motivaron, en [docs/data_profile.md](docs/data_profile.md). Linaje generado por 
   `make analysis`.
 - **No hay datos por estación ni por hora.** La fuente no los publica en este conjunto.
 
-## Mejoras futuras
+### Mejoras
 
 - **Orquestación** con Dagster o Airflow: una corrida mensual, con aviso si falla la frescura o una prueba.
 - **Carga incremental** con ventana de reproceso, por las correcciones retroactivas, o *snapshots* para
   conservar qué decía cada versión de la fuente.
-
-## Fuente de datos y licencias
-
-[Afluencia diaria de Metrobús CDMX](https://datos.cdmx.gob.mx/dataset/afluencia-diaria-de-metrobus-cdmx),
-Secretaría de Movilidad (SEMOVI), Portal de Datos Abiertos de la Ciudad de México.
-Licencia de los datos: **CC-BY-4.0-ESP**. Este proyecto los limpia y agrega; los resultados no son
-oficiales. `data/fixtures` contiene una muestra de esos datos. El código es [MIT](LICENSE).
 
 ## Cómo se construyó
 
@@ -157,18 +362,18 @@ escribió código, pruebas y documentación a partir de esa especificación, y e
 decisión.
 
 La regla principal fue inspeccionar los datos antes de modelar y no confiar en lo que dice la
-documentación. Varias de las decisiones más importantes salieron de ahí:
+documentación. Varias de las decisiones más importantes salieron de ahí (la evidencia está en
+[Fuente de datos](#fuente-de-datos) y [Decisiones de diseño](#decisiones-de-diseño)):
 
 - **El corte entre fuentes:** el portal anuncia el cambio a la base Desglosada en 2022, pero los archivos
-  se traslapan desde 2021 con totales idénticos. Cortar en 2021 conserva un año más de detalle.
+  se traslapan desde 2021 con totales idénticos.
 - **Una columna que no existe:** las notas del portal dicen que el total está en `afluencia_total`. El
   archivo no la trae: hay una fila por medio de acceso y el total se obtiene sumando.
-- **El `NaN` que contamina sumas:** en DuckDB, `cast('NaN' as double)` no da NULL. Una sola fila así
-  convierte en `NaN` la suma de toda la columna, sin ningún error.
+- **El `NaN` que contamina sumas:** una sola fila con `NaN` convertida a `double` vuelve `NaN` la suma de
+  toda la columna, sin ningún error.
 - **Filas que desaparecen:** con la autodetección activa, DuckDB puede saltarse filas de un CSV mal
   formado sin avisar. La carga declara las columnas para que ese archivo falle.
-- **Siete líneas, 21 nombres:** la fuente escribe la misma línea como `Línea 1`, `Linea 1` y `linea 1`.
-  Pasar todo a mayúsculas no basta, porque el acento las sigue separando.
+- **Siete líneas, 21 nombres:** la misma línea aparece escrita de tres formas.
 - **Un día que vale por doce:** el primer registro de la serie es unas 12.5 veces lo normal. Se conserva
   en los hechos, pero se excluye del agregado mensual con su motivo escrito.
 
