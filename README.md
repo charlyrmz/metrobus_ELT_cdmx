@@ -328,7 +328,8 @@ Python 3.12 y 3.13 en Ubuntu:
    regeneró después de cambiar un modelo
 
 La CI usa la muestra y no el portal, para que una caída o un cambio en la fuente no la rompa. El
-workflow solo tiene permiso de lectura sobre el repositorio.
+workflow solo tiene permiso de lectura sobre el repositorio, y las acciones que usa están fijadas
+por SHA y no por etiqueta, que se puede mover a otro código.
 
 ## Próximos pasos
 
