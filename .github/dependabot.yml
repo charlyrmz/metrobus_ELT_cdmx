@@ -1,0 +1,20 @@
+# Las acciones de ci.yml están fijadas por SHA, así que no se actualizan solas. Dependabot revisa una
+# vez al mes si hay versiones nuevas y abre un solo PR con el SHA nuevo y el comentario de la versión
+# actualizado; la CI de ese PR comprueba que el pipeline sigue funcionando.
+#
+# Su PR sirve de aviso y no se integra: el cambio se reaplica en ci.yml con un commit propio, en
+# español, y después se cierra el PR. Así el historial no queda a nombre de dependabot[bot].
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    # "/" basta: Dependabot busca los workflows en .github/workflows.
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    # Todas las acciones en un mismo PR, en lugar de uno por acción.
+    groups:
+      acciones:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "ci"

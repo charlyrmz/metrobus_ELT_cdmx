@@ -329,7 +329,9 @@ Python 3.12 y 3.13 en Ubuntu:
 
 La CI usa la muestra y no el portal, para que una caída o un cambio en la fuente no la rompa. El
 workflow solo tiene permiso de lectura sobre el repositorio, y las acciones que usa están fijadas
-por SHA y no por etiqueta, que se puede mover a otro código.
+por SHA y no por etiqueta, que se puede mover a otro código. [Dependabot](.github/dependabot.yml) revisa
+cada mes si hay versiones nuevas y abre un PR con los SHA actualizados. Ese PR sirve de aviso: el
+cambio se reaplica en un commit propio y el PR se cierra, para que el historial quede a mi nombre.
 
 ## Próximos pasos
 
