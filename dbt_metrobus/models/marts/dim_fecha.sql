@@ -35,7 +35,8 @@ partes as (
 ),
 
 -- Descansos obligatorios del artículo 74 de la Ley Federal del Trabajo. Desde 2006 tres de ellos
--- se recorren a lunes. El cambio de gobierno federal fue el 1 de diciembre hasta 2018 y es el
+-- se recorren a lunes (DOF 17-01-2006); el de marzo, desde 2007 por el transitorio segundo del
+-- decreto. El cambio de gobierno federal fue el 1 de diciembre hasta 2018 y es el
 -- 1 de octubre desde 2024. No incluye jornadas electorales ni Semana Santa.
 festivos as (
 
@@ -46,9 +47,9 @@ festivos as (
             when anio >= 2006 and mes = 2 and dia_semana = 1 and ocurrencia_en_mes = 1
                 then 'Día de la Constitución'
             when anio < 2006 and mes = 2 and dia = 5 then 'Día de la Constitución'
-            when anio >= 2006 and mes = 3 and dia_semana = 1 and ocurrencia_en_mes = 3
+            when anio >= 2007 and mes = 3 and dia_semana = 1 and ocurrencia_en_mes = 3
                 then 'Natalicio de Benito Juárez'
-            when anio < 2006 and mes = 3 and dia = 21 then 'Natalicio de Benito Juárez'
+            when anio < 2007 and mes = 3 and dia = 21 then 'Natalicio de Benito Juárez'
             when mes = 5 and dia = 1 then 'Día del Trabajo'
             when mes = 9 and dia = 16 then 'Día de la Independencia'
             when anio >= 2006 and mes = 11 and dia_semana = 1 and ocurrencia_en_mes = 3

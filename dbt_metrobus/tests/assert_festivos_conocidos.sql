@@ -5,6 +5,8 @@ with esperados (fecha, es_festivo) as (
     values
     (date '2005-11-20', true),   -- antes de 2006 no se recorría
     (date '2006-02-06', true),   -- primer lunes de febrero
+    (date '2006-03-21', true),   -- transitorio 2.º: el tercer lunes de marzo rige desde 2007
+    (date '2006-03-20', false),
     (date '2012-12-01', true),   -- cambio de gobierno
     (date '2018-12-01', true),   -- cambio de gobierno
     (date '2024-10-01', true),   -- cambio de gobierno, ya en octubre
