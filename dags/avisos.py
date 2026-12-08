@@ -15,6 +15,10 @@ VARIABLE_WEBHOOK = "METROBUS_DISCORD_WEBHOOK_URL"
 
 logger = logging.getLogger(__name__)
 
+# urllib3 en nivel DEBUG registra la ruta de la petición, y en Discord esa ruta contiene el
+# token del webhook. Se fija WARNING para que el secreto no llegue nunca a los logs.
+logging.getLogger("urllib3").setLevel(logging.WARNING)
+
 
 def mensaje_fallo(dag_id: str, task_id: str, fecha_logica: str, url_log: str) -> dict:
     """Arma el payload de Discord para el fallo de una tarea."""
@@ -54,6 +58,15 @@ def enviar(payload: dict) -> bool:
 def avisar_fallo(context) -> None:
     """Callback de Airflow `on_failure_callback`: avisa a Discord del fallo de la tarea."""
     ti = context["ti"]
-    fecha = context["logical_date"]
-    fecha_logica = fecha.isoformat() if fecha is not None else "sin fecha lógica"
+    # Airflow 3 omite `logical_date` del contexto en las corridas sin fecha lógica (trigger
+    # manual); en ese caso se usa `run_after` y se aclara en el texto.
+    fecha = context.get("logical_date")
+    if fecha is not None:
+        fecha_logica = fecha.isoformat()
+    else:
+        run_after = getattr(context.get("dag_run"), "run_after", None)
+        if run_after is not None:
+            fecha_logica = f"{run_after.isoformat()} (run_after; corrida sin fecha lógica)"
+        else:
+            fecha_logica = "sin fecha lógica"
     enviar(mensaje_fallo(ti.dag_id, ti.task_id, fecha_logica, ti.log_url))

@@ -25,7 +25,13 @@ DIR_DBT = "/opt/proyecto/dbt_metrobus"
     start_date=pendulum.datetime(2026, 12, 1, tz="America/Mexico_City"),
     catchup=False,
     max_active_runs=1,
-    default_args={"on_failure_callback": avisar_fallo, "retries": 0},
+    default_args={
+        "on_failure_callback": avisar_fallo,
+        "retries": 0,
+        # Sin tope, una tarea colgada bloquearía el DAG (max_active_runs=1) sin avisar: al
+        # vencer, la tarea falla y sale el aviso rojo.
+        "execution_timeout": timedelta(minutes=30),
+    },
     tags=["metrobus", "elt"],
     doc_md="""
 ### ELT mensual de la afluencia del Metrobús CDMX
@@ -63,11 +69,15 @@ def metrobus_mensual():
     )
     marcar_corrida_ok = BashOperator(task_id="marcar_corrida_ok", bash_command=f"{CLI} marcar-ok")
     # none_failed: corre si la rama de carga terminó bien o se saltó, no si falló.
-    # La última línea de stdout (la lista JSON de fuentes en warn) queda en XCom.
+    # BashOperator solo pasa a XCom la ÚLTIMA línea de salida (stdout y stderr mezclados).
+    # Para que sea siempre la lista JSON de fuentes en warn, se escribe a un archivo y se
+    # termina con `cat`, aunque dbt o la CLI impriman algo después.
     frescura = BashOperator(
         task_id="frescura",
         bash_command=(
-            f"{DBT} deps --quiet && {DBT} source freshness && {CLI} frescura target/sources.json"
+            f"{DBT} deps --quiet && {DBT} source freshness"
+            f" && {CLI} frescura target/sources.json > target/fuentes_en_warn.json"
+            " && cat target/fuentes_en_warn.json"
         ),
         cwd=DIR_DBT,
         trigger_rule=TriggerRule.NONE_FAILED,

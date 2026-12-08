@@ -1,7 +1,7 @@
 """Pruebas de los avisos a Discord (dags/avisos.py)."""
 
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -93,20 +93,38 @@ def test_url_no_aparece_en_logs(con_url, monkeypatch, caplog, caso):
     assert "discord.example" not in caplog.text
 
 
-def _contexto(logical_date):
+def _contexto(**extra):
+    """Contexto de Airflow sin la clave `logical_date`, salvo que se pase en `extra`."""
     ti = SimpleNamespace(dag_id="d", task_id="t", log_url="http://log/1")
-    return {"ti": ti, "logical_date": logical_date}
+    return {"ti": ti, **extra}
+
+
+def _capturar_avisos(monkeypatch):
+    enviados = []
+    monkeypatch.setattr(avisos, "enviar", lambda payload: enviados.append(payload) or True)
+    return enviados
 
 
 def test_avisar_fallo_usa_contexto(monkeypatch):
-    enviados = []
-    monkeypatch.setattr(avisos, "enviar", lambda payload: enviados.append(payload) or True)
-    avisos.avisar_fallo(_contexto(datetime(2026, 3, 1, 6, 0)))
+    enviados = _capturar_avisos(monkeypatch)
+    avisos.avisar_fallo(_contexto(logical_date=datetime(2026, 3, 1, 6, 0)))
     assert enviados == [avisos.mensaje_fallo("d", "t", "2026-03-01T06:00:00", "http://log/1")]
 
 
-def test_avisar_fallo_sin_fecha_logica(monkeypatch):
-    enviados = []
-    monkeypatch.setattr(avisos, "enviar", lambda payload: enviados.append(payload) or True)
-    avisos.avisar_fallo(_contexto(None))
+def test_avisar_fallo_sin_clave_usa_run_after(monkeypatch):
+    enviados = _capturar_avisos(monkeypatch)
+    dag_run = SimpleNamespace(run_after=datetime(2026, 12, 8, 10, 0, tzinfo=UTC))
+    avisos.avisar_fallo(_contexto(dag_run=dag_run))
+    esperado = "2026-12-08T10:00:00+00:00 (run_after; corrida sin fecha lógica)"
+    assert enviados == [avisos.mensaje_fallo("d", "t", esperado, "http://log/1")]
+
+
+def test_avisar_fallo_sin_clave_ni_dag_run(monkeypatch):
+    enviados = _capturar_avisos(monkeypatch)
+    avisos.avisar_fallo(_contexto())
     assert enviados == [avisos.mensaje_fallo("d", "t", "sin fecha lógica", "http://log/1")]
+
+
+def test_urllib3_no_registra_en_debug():
+    # En DEBUG urllib3 registraría la ruta con el token del webhook.
+    assert logging.getLogger("urllib3").level == logging.WARNING
