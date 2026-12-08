@@ -295,7 +295,9 @@ códigos de salida que ya existen y queda corto. Las alternativas:
 los CSV contra el de la **última corrida que terminó completa** (`data/raw/ultima_corrida_ok.json`), no
 contra la última descarga. Ese registro lo escribe `marcar_corrida_ok`, la última tarea de la rama. Si un
 mes se descarga un archivo nuevo pero falla `dbt build`, el registro no se actualiza y el mes siguiente
-se vuelve a cargar en lugar de saltarse. Lo cubre `test_cambio_si_fallo_la_corrida_anterior`.
+se vuelve a cargar en lugar de saltarse. Lo cubre `test_cambio_si_fallo_la_corrida_anterior`. El registro no está ligado al warehouse: si borras
+`warehouse/metrobus.duckdb` y la fuente no cambió, la corrida se saltaría la carga. Para forzar una
+recarga completa, borra `data/raw/ultima_corrida_ok.json`.
 
 Para saltar, la CLI sale con el código 99: es el valor por defecto de `skip_on_exit_code` en
 `BashOperator`, que marca la tarea como *skipped*, y el salto se propaga a las siguientes.
@@ -387,31 +389,45 @@ del pipeline y los paquetes de dbt se instalan dentro del contenedor.
 
 ```bash
 cp .env.example .env        # opcional: cambia contraseñas y agrega el webhook de Discord
+echo "AIRFLOW_UID=$(id -u)" >> .env   # solo en Linux; en Windows y macOS no hace falta
 make airflow-up             # construye la imagen y levanta Postgres y Airflow
 ```
+
+**Linux:** sin `AIRFLOW_UID`, el contenedor corre con el uid 50000 y no puede escribir en `data/raw`,
+`warehouse` ni `dbt_metrobus/target`, y `airflow/logs` queda con un dueño ajeno. Solo lo probé en
+Windows 11 con Docker Desktop; en Linux no está probado.
 
 La UI queda en <http://127.0.0.1:8080> (usuario y contraseña de `.env`; por defecto `admin` / `admin`).
 El DAG nace activo: al levantar Airflow corre la corrida mensual pendiente, si la hay.
 
-| Comando | Qué hace |
-|---|---|
-| `make airflow-up` | Construye la imagen y levanta los servicios (espera a que estén sanos) |
-| `make airflow-run` | Dispara `metrobus_mensual` a mano |
-| `make airflow-logs` | Sigue el log del scheduler, donde corren las tareas |
-| `make airflow-down` | Detiene todo; la base de metadatos se conserva en un volumen |
+| Comando | Equivalente sin `make` | Qué hace |
+|---|---|---|
+| `make airflow-up` | `docker compose up --build --detach --wait` | Construye la imagen y levanta los servicios (espera a que estén sanos) |
+| `make airflow-run` | `docker compose exec airflow-scheduler airflow dags trigger metrobus_mensual` | Dispara `metrobus_mensual` a mano |
+| `make airflow-logs` | `docker compose logs --follow airflow-scheduler` | Sigue el log del scheduler, donde corren las tareas |
+| `make airflow-down` | `docker compose down` | Detiene todo; la base de metadatos se conserva en un volumen |
 
 Para los avisos, pon la URL de un webhook de Discord en `METROBUS_DISCORD_WEBHOOK_URL` dentro de `.env`.
 La URL es un secreto: quien la tenga puede publicar en el canal, por eso no se versiona ni se escribe en
 los logs.
 
-Dos cosas a tener en cuenta:
+Cosas a tener en cuenta:
 
-- **El paquete va copiado en la imagen, no montado.** Si cambias `src/`, vuelve a correr
-  `make airflow-up`, que reconstruye la imagen. Los DAGs y el proyecto dbt sí se leen del repo montado.
+- **El paquete va copiado en la imagen, no montado.** Si cambias `src/` o `requirements.txt`, también
+  después de un `git pull` que los modifique, vuelve a correr `make airflow-up`, que reconstruye la
+  imagen. Los DAGs y el proyecto dbt sí se leen del repo montado.
+- **Las contraseñas se guardan en volúmenes.** Cambiar `POSTGRES_PASSWORD` o `AIRFLOW_CONTRASENA`
+  después del primer `up` no surte efecto, porque ya quedaron en el volumen. Hay que correr
+  `docker compose down -v` (borra la base de metadatos y el historial de corridas) y volver a levantar.
+- **Los valores de `.env.example` son públicos.** `admin` / `admin` y las claves `cambia_...` sirven
+  solo porque los puertos se publican en 127.0.0.1; cámbialos si expones Airflow.
+- **Para forzar una recarga completa, borra `data/raw/ultima_corrida_ok.json`.** Ese registro no está
+  ligado al warehouse: si borras `warehouse/metrobus.duckdb` y la fuente no cambió, la corrida se
+  saltaría la carga.
 - **DuckDB admite un solo proceso a la vez.** Cierra DBeaver o cualquier sesión de Python sobre
   `warehouse/metrobus.duckdb` antes de correr el DAG. Lo probé en Windows con Docker Desktop: con el
   archivo abierto en el host, aunque sea en solo lectura, `cargar` falla con
-  `No pude abrir … ¿Está abierta en otro programa?` y llega el aviso rojo; el archivo no se daña. Al
+  `No pude abrir … ¿Está abierta en otro programa?`; el archivo no se daña. Al
   revés, si el DAG lo tiene abierto, el host recibe un error de E/S. En Linux no lo he probado.
 
 ### Pruebas
