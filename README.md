@@ -15,7 +15,7 @@ datos cómo se recuperó el sistema después de la pandemia.
 |---|---|
 | **Datos** | 84 mil filas crudas, 7 líneas, de julio de 2005 a octubre de 2026 |
 | **Modelo** | 1 tabla de hechos, 3 dimensiones y 1 agregado mensual |
-| **Calidad** | 103 pruebas de datos y 6 unitarias en dbt, 67 de Python |
+| **Calidad** | 103 pruebas de datos y 6 unitarias en dbt, 69 de Python |
 
 ## Qué dicen los datos
 
@@ -510,7 +510,37 @@ documentación. Varias de las decisiones más importantes salieron de ahí (la e
 - **Siete líneas, 21 nombres:** la misma línea aparece escrita de tres formas.
 - **Un día que vale por doce:** el primer registro de la serie es unas 12.5 veces lo normal. Se conserva
   en los hechos, pero se excluye del agregado mensual con su motivo escrito.
-- **Una rama que podía ocultar un fallo:** comparar contra la última descarga habría saltado para
-  siempre una carga fallida. La rama de Airflow compara contra la última corrida completa.
 
 Cada una de estas decisiones está documentada en el repositorio y cubierta por pruebas.
+
+### La fase de Airflow
+
+La orquestación se agregó después, como una fase aparte con su propio ciclo: primero un documento de
+diseño que aprobé ([docs/diseno/orquestacion_airflow.md](docs/diseno/orquestacion_airflow.md)), luego
+un plan por tareas y, al final, una revisión independiente del cambio completo antes de integrarlo por
+pull request. Los dos primeros riesgos se resolvieron en el diseño; los demás los encontraron esa
+revisión y las corridas reales del DAG, no las pruebas unitarias:
+
+- **Una rama que podía ocultar un fallo:** comparar contra la última descarga habría saltado para
+  siempre una carga fallida. La rama compara contra la última corrida completa
+  (`test_cambio_si_fallo_la_corrida_anterior`).
+- **Un warn que nadie vería:** `dbt source freshness` sale con código 0 en warn, así que el primer aviso
+  por fallo habría llegado unos tres meses después de que el portal dejara de publicar. La tarea
+  `frescura` lee el warn y lo manda a Discord como aviso amarillo.
+- **El aviso que no salía en las corridas manuales:** Airflow 3 omite `logical_date` del contexto cuando
+  la corrida se lanza a mano, y el callback de fallo se caía justo cuando debía avisar. Ahora usa
+  `run_after` y lo dice en el mensaje (`test_avisar_fallo_sin_clave_usa_run_after`).
+- **El token del webhook en los logs:** en nivel DEBUG, `urllib3` registra la ruta de cada petición, y en
+  Discord esa ruta contiene el token. El logger de `urllib3` se fija en WARNING
+  (`test_urllib3_no_registra_en_debug`).
+- **Una salida que se podía contaminar:** `BashOperator` solo pasa a XCom la última línea, con stdout y
+  stderr mezclados. La lista de fuentes en warn se escribe a un archivo y la tarea termina con `cat`.
+- **Una tarea colgada, en silencio:** con `max_active_runs=1`, una tarea sin tope bloquearía el DAG sin
+  avisar. Cada tarea tiene `execution_timeout` de 30 minutos y, al vencer, falla con aviso rojo.
+- **DuckDB bloqueado entre el host y el contenedor:** con la base abierta en el host, `cargar` falla con
+  un mensaje claro, llega el aviso rojo y el archivo no se daña. Lo comprobé a mano en Windows, con los
+  avisos rojo y amarillo recibidos en Discord.
+
+Las cuatro primeras están cubiertas por pruebas de pytest. La salida de `frescura` y el bloqueo de
+DuckDB se verificaron corriendo el DAG en Docker; el `execution_timeout` no se ha disparado en una
+corrida real. La CI valida que el DAG importe sin errores.
