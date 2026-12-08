@@ -1,0 +1,134 @@
+# Airflow 3.4 en local, reducido a partir del Compose oficial:
+#   https://airflow.apache.org/docs/apache-airflow/3.4.0/docker-compose.yaml
+# Cambios frente al oficial:
+#   - LocalExecutor: las tareas corren dentro del scheduler. Sin Celery, Redis, worker ni
+#     flower (un DAG mensual de pocos minutos no necesita varios workers).
+#   - Sin triggerer: ninguna tarea es diferible.
+#   - Imagen propia (airflow/Dockerfile) con el venv del pipeline.
+#   - El repo completo se monta en /opt/proyecto: el warehouse que escribe Airflow es el
+#     mismo que leen `make analysis` y `make docs` en el host.
+#   - Puertos solo en 127.0.0.1, sin `restart: always` (se levanta cuando se necesita) y
+#     contraseñas por interpolación desde .env (ver .env.example), sin `env_file`: así solo
+#     entran al contenedor las variables que se nombran aquí.
+
+x-airflow-common:
+  &airflow-common
+  build:
+    context: .
+    dockerfile: airflow/Dockerfile
+  image: metrobus-airflow:3.4.0
+  environment:
+    &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:${POSTGRES_PASSWORD:-airflow}@postgres/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
+    # El DAG nace activo: al levantar Airflow corre lo que esté pendiente (catchup=False).
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'false'
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    AIRFLOW__CORE__DAGS_FOLDER: /opt/proyecto/dags
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: 'http://airflow-apiserver:8080/execution/'
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_API_SECRET_KEY:-cambia_esta_clave}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:-cambia_este_secreto}
+    AIRFLOW__API_AUTH__JWT_ISSUER: airflow
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
+    # Rutas del pipeline dentro del contenedor. Con el paquete instalado sin -e, sus rutas
+    # por defecto apuntarían al venv; estas variables las fijan al repo montado.
+    METROBUS_VENV: /opt/metrobus-venv
+    METROBUS_RAW_DIR: /opt/proyecto/data/raw
+    METROBUS_DUCKDB_PATH: /opt/proyecto/warehouse/metrobus.duckdb
+    DBT_PROFILES_DIR: /opt/proyecto/dbt_metrobus
+    # Opcional: sin URL, los avisos solo quedan en el log.
+    METROBUS_DISCORD_WEBHOOK_URL: ${METROBUS_DISCORD_WEBHOOK_URL:-}
+  volumes:
+    - .:/opt/proyecto
+    - ./airflow/logs:/opt/airflow/logs
+  # En Linux, AIRFLOW_UID = `id -u` para que data/, warehouse/ y dbt_metrobus/target/ no
+  # queden con dueño ajeno en el host. En Windows y macOS da igual.
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on:
+    &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16.16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-airflow}
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-db-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Arranque de una sola vez: migra la base de metadatos y crea el usuario de la UI. Corre
+  # como root solo para dejar la carpeta de logs con el dueño correcto; no toca el resto
+  # del repo.
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/airflow/logs
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/logs
+        exec /entrypoint airflow version
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: 'true'
+      _AIRFLOW_WWW_USER_CREATE: 'true'
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_USUARIO:-admin}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_CONTRASENA:-admin}
+    user: "0:0"
+
+volumes:
+  postgres-db-volume:
