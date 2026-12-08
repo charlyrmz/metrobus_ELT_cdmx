@@ -1,0 +1,2 @@
+# avisos.py es un módulo auxiliar, no un DAG: evita que el dag-processor lo parsee como DAG.
+avisos.py

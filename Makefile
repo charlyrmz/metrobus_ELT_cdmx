@@ -16,7 +16,8 @@ PY := "$(BIN)/python$(EXE)"
 DBT := "$(BIN)/dbt$(EXE)"
 SQLFLUFF := "$(BIN)/sqlfluff$(EXE)"
 
-.PHONY: setup extract load transform test lint docs analysis all \n        airflow-up airflow-down airflow-logs airflow-run
+.PHONY: setup extract load transform test lint docs analysis all \
+        airflow-up airflow-down airflow-logs airflow-run
 
 setup:      ## Crea el entorno virtual e instala dependencias
 	$(PYTHON) -m venv .venv
