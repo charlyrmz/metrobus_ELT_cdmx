@@ -61,3 +61,25 @@ jobs:
         run: |
           make docs
           git diff --exit-code docs/data_dictionary.md
+
+  # Independiente de `build`: construye la imagen de Airflow y comprueba que el DAG importa sin
+  # errores. No levanta Airflow ni necesita secretos.
+  airflow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Construir la imagen de Airflow
+        run: docker build --file airflow/Dockerfile --tag metrobus-airflow:ci .
+
+      # PYTHONPATH imita al dag-processor, que agrega la carpeta de DAGs a sys.path.
+      - name: El DAG importa sin errores
+        run: |
+          docker run --rm \
+            --volume "$PWD:/opt/proyecto:ro" \
+            --env PYTHONPATH=/opt/proyecto/dags \
+            --env AIRFLOW__CORE__LOAD_EXAMPLES=false \
+            --entrypoint python \
+            metrobus-airflow:ci /opt/proyecto/airflow/validar_dags.py /opt/proyecto/dags
