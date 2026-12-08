@@ -426,8 +426,8 @@ Cosas a tener en cuenta:
 - **DuckDB admite un solo proceso a la vez.** Cierra DBeaver o cualquier sesión de Python sobre
   `warehouse/metrobus.duckdb` antes de correr el DAG. Lo probé en Windows con Docker Desktop: con el
   archivo abierto en el host, aunque sea en solo lectura, `cargar` falla con
-  `No pude abrir … ¿Está abierta en otro programa?`; el archivo no se daña. Al
-  revés, si el DAG lo tiene abierto, el host recibe un error de E/S. En Linux no lo he probado.
+  `No pude abrir … ¿Está abierta en otro programa?` y llega el aviso rojo a Discord; el archivo no se
+  daña. Al revés, si el DAG lo tiene abierto, el host recibe un error de E/S. En Linux no lo he probado.
 
 ### Pruebas
 
