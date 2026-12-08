@@ -295,9 +295,8 @@ códigos de salida que ya existen y queda corto. Las alternativas:
 los CSV contra el de la **última corrida que terminó completa** (`data/raw/ultima_corrida_ok.json`), no
 contra la última descarga. Ese registro lo escribe `marcar_corrida_ok`, la última tarea de la rama. Si un
 mes se descarga un archivo nuevo pero falla `dbt build`, el registro no se actualiza y el mes siguiente
-se vuelve a cargar en lugar de saltarse. Lo cubre `test_cambio_si_fallo_la_corrida_anterior`. El registro no está ligado al warehouse: si borras
-`warehouse/metrobus.duckdb` y la fuente no cambió, la corrida se saltaría la carga. Para forzar una
-recarga completa, borra `data/raw/ultima_corrida_ok.json`.
+se vuelve a cargar en lugar de saltarse. Lo cubre `test_cambio_si_fallo_la_corrida_anterior`.
+Para forzar una recarga completa, borra ese registro.
 
 Para saltar, la CLI sale con el código 99: es el valor por defecto de `skip_on_exit_code` en
 `BashOperator`, que marca la tarea como *skipped*, y el salto se propaga a las siguientes.
@@ -389,7 +388,7 @@ del pipeline y los paquetes de dbt se instalan dentro del contenedor.
 
 ```bash
 cp .env.example .env        # opcional: cambia contraseñas y agrega el webhook de Discord
-echo "AIRFLOW_UID=$(id -u)" >> .env   # solo en Linux; en Windows y macOS no hace falta
+sed -i "s/^AIRFLOW_UID=.*/AIRFLOW_UID=$(id -u)/" .env   # solo en Linux
 make airflow-up             # construye la imagen y levanta Postgres y Airflow
 ```
 
