@@ -4,17 +4,18 @@
 
 Pipeline **ELT** con **DuckDB** y **dbt**: descarga 21 años de datos abiertos del Metrobús, los carga
 crudos a un warehouse local y los transforma ahí mismo con SQL versionado y probado. Corre con un
-comando, sin servidores ni Docker. Existe para comparar en la práctica un ELT con el ETL de mi
+comando, sin servidores ni Docker; de forma opcional, **Airflow** lo orquesta cada mes en Docker, con
+avisos a Discord. Existe para comparar en la práctica un ELT con el ETL de mi
 [proyecto anterior](https://github.com/charlyrmz/Proyecto-ETL-CSV-a-BigQuery) y para responder con
 datos cómo se recuperó el sistema después de la pandemia.
 
-**Stack:** Python · DuckDB · dbt · pytest · ruff · sqlfluff · GitHub Actions
+**Stack:** Python · DuckDB · dbt · Airflow · Docker · pytest · ruff · sqlfluff · GitHub Actions
 
 | | |
 |---|---|
 | **Datos** | 84 mil filas crudas, 7 líneas, de julio de 2005 a octubre de 2026 |
 | **Modelo** | 1 tabla de hechos, 3 dimensiones y 1 agregado mensual |
-| **Calidad** | 103 pruebas de datos y 6 unitarias en dbt, 44 de Python |
+| **Calidad** | 103 pruebas de datos y 6 unitarias en dbt, 67 de Python |
 
 ## Qué dicen los datos
 
@@ -68,13 +69,34 @@ Extract y Load están en Python; Transform, en dbt. Qué hace cada capa y cómo 
 
 ![Linaje de los modelos dbt](docs/img/linaje_dbt.png)
 
+El DAG `metrobus_mensual` de Airflow encadena las mismas etapas, el día 5 de cada mes:
+
+```mermaid
+flowchart LR
+    extraer --> verificar["verificar_cambio"]
+    verificar -->|sí cambió| cargar --> transformar["transformar<br/>dbt build"] --> marcar["marcar_corrida_ok"]
+    verificar -.->|no cambió: skipped| frescura
+    marcar --> frescura["frescura<br/>dbt source freshness"]
+    frescura --> avisar["avisar_frescura<br/>Discord"]
+```
+
 ```text
 metrobus_ELT_cdmx/
 ├── src/metrobus_elt/
-│   ├── cli.py                  # Línea de comandos: python -m metrobus_elt extract|load|all
+│   ├── cli.py                  # Línea de comandos: extract, load, all, cambio, marcar-ok, frescura
 │   ├── config.py               # Rutas, URLs y parámetros; las rutas se cambian con variables de entorno
 │   ├── extract.py              # E: descarga los CSV a data/raw/ y registra URL, tamaño y SHA-256
-│   └── load.py                 # L: copia los CSV al esquema raw de DuckDB, todo como texto
+│   ├── load.py                 # L: copia los CSV al esquema raw de DuckDB, todo como texto
+│   ├── estado.py               # ¿Cambió la fuente desde la última corrida completa? (SHA-256)
+│   └── frescura.py             # Lee las fuentes en warn del resultado de dbt source freshness
+├── dags/
+│   ├── metrobus_mensual.py     # DAG mensual de Airflow: tareas Bash que llaman a la CLI y a dbt
+│   └── avisos.py               # Avisos a Discord por fallo (rojo) y por frescura (amarillo)
+├── airflow/
+│   ├── Dockerfile              # Imagen de Airflow 3.4 con un venv aparte para el pipeline
+│   └── validar_dags.py         # La CI lo usa para fallar si el DAG no importa
+├── docker-compose.yaml         # Postgres y Airflow con LocalExecutor, solo en 127.0.0.1
+├── .env.example                # Contraseñas locales y webhook de Discord (se copia a .env)
 ├── dbt_metrobus/
 │   ├── models/staging/         # Un modelo por fuente: tipos, nombre canónico y banderas de calidad
 │   ├── models/intermediate/    # Serie unificada (qué fuente manda) y comparación con la mediana
@@ -91,12 +113,15 @@ metrobus_ELT_cdmx/
 ├── tests/
 │   ├── test_extract.py         # Extract con respuestas simuladas, sin red
 │   ├── test_load.py            # Load sobre la muestra
+│   ├── test_estado.py          # Rama del DAG: cuándo se salta la carga
+│   ├── test_frescura.py        # Lectura de sources.json de dbt
+│   ├── test_avisos.py          # Avisos a Discord con requests simulado
 │   └── crear_fixtures.py       # Regenera la muestra copiando filas reales de data/raw
 ├── data/fixtures/              # Muestra real de la fuente para pruebas y CI
 ├── docs/                       # Arquitectura, perfil de datos, diccionario e imágenes
 ├── .github/workflows/ci.yml    # Integración continua
 ├── requirements.txt            # Dependencias con versión exacta
-└── Makefile                    # setup, extract, load, transform, test, lint, docs, analysis, all
+└── Makefile                    # setup, extract, load, transform, test, lint, docs, analysis, all, airflow-*
 ```
 
 ## Fuente de datos
@@ -249,6 +274,54 @@ garantiza que no queden valores viejos y da el mismo resultado aunque se ejecute
 la carga tarda menos de un segundo. `data/raw` conserva las descargas con fecha por si hace falta
 consultar una versión anterior.
 
+### Orquestación con Airflow
+
+**Por qué Airflow.** Para tres pasos al mes, un cron de GitHub Actions bastaría. Elegí Airflow para
+aprenderlo y mostrarlo, porque es el orquestador que más piden las ofertas de ingeniería de datos. Que
+los datos se actualicen solos es un beneficio, no el motivo.
+
+**Un venv aparte dentro de la imagen.** Airflow y dbt fijan versiones distintas de las mismas
+bibliotecas, así que no comparten entorno: la imagen extiende `apache/airflow:3.4.0-python3.13` con un
+venv en `/opt/metrobus-venv`, y las tareas son Bash que llaman a la CLI de siempre. Así el DAG reusa los
+códigos de salida que ya existen y queda corto. Las alternativas:
+
+| Enfoque | A favor | En contra | Decisión |
+|---|---|---|---|
+| venv aparte + tareas Bash | Reusa la CLI; aísla dependencias | `dbt build` es una sola caja en el grafo | Elegido |
+| Cosmos (cada modelo de dbt, una tarea) | Linaje y reintento por modelo en Airflow | ~119 tareas para un proceso de segundos | Mejora futura |
+| `DockerOperator` (un contenedor por tarea) | Aislamiento total | Requiere montar `docker.sock`, que equivale a ser root en el Docker del host | Descartado |
+
+**Saltar la carga si la fuente no cambió, sin ocultar fallos.** `verificar_cambio` compara el SHA-256 de
+los CSV contra el de la **última corrida que terminó completa** (`data/raw/ultima_corrida_ok.json`), no
+contra la última descarga. Ese registro lo escribe `marcar_corrida_ok`, la última tarea de la rama. Si un
+mes se descarga un archivo nuevo pero falla `dbt build`, el registro no se actualiza y el mes siguiente
+se vuelve a cargar en lugar de saltarse. Lo cubre `test_cambio_si_fallo_la_corrida_anterior`.
+Para forzar una recarga completa, borra ese registro.
+
+Para saltar, la CLI sale con el código 99: es el valor por defecto de `skip_on_exit_code` en
+`BashOperator`, que marca la tarea como *skipped*, y el salto se propaga a las siguientes.
+
+| Corrida | `verificar_cambio` | `cargar` → `marcar_corrida_ok` | `frescura` |
+|---|---|---|---|
+| Hay datos nuevos | éxito | se ejecutan | se ejecuta |
+| Sin cambios | *skipped* (código 99) | *skipped* | se ejecuta (`none_failed`) |
+| Falló algo de la rama | — | la tarea falla, aviso rojo | no corre |
+
+**La frescura corre siempre y su warn llega a Discord.** Si el portal deja de publicar, no hay cambios,
+la carga se salta y `_loaded_at` envejece. `dbt source freshness` avisa a los 35 días y falla a los 70,
+pero sale con código 0 en warn. Con cargas el día 5, el primer aviso por fallo llegaría tres meses
+después:
+
+| Corrida sin datos nuevos | Antigüedad de la carga | Resultado |
+|---|---:|---|
+| 1.ª | ~30 días | pass |
+| 2.ª | ~61 días | warn → aviso amarillo en Discord |
+| 3.ª | ~92 días | error → la tarea falla, aviso rojo |
+
+Por eso `frescura` lee `target/sources.json` y `avisar_frescura` manda el warn como aviso amarillo, sin
+marcar la tarea como fallida. Sin URL de webhook, los avisos solo quedan en el log: quien clone el repo
+no necesita configurar nada.
+
 ## Cómo ejecutarlo
 
 ### Instalación
@@ -308,9 +381,58 @@ make load
 make transform
 ```
 
+### Con Airflow (solo Docker)
+
+Requisitos: Docker con Compose y al menos 4 GB de RAM para Docker. No hace falta `make setup`: el venv
+del pipeline y los paquetes de dbt se instalan dentro del contenedor.
+
+```bash
+cp .env.example .env        # opcional: cambia contraseñas y agrega el webhook de Discord
+sed -i "s/^AIRFLOW_UID=.*/AIRFLOW_UID=$(id -u)/" .env   # solo en Linux
+make airflow-up             # construye la imagen y levanta Postgres y Airflow
+```
+
+**Linux:** sin `AIRFLOW_UID`, el contenedor corre con el uid 50000 y no puede escribir en `data/raw`,
+`warehouse` ni `dbt_metrobus/target`, y `airflow/logs` queda con un dueño ajeno. Solo lo probé en
+Windows 11 con Docker Desktop; en Linux no está probado.
+
+La UI queda en <http://127.0.0.1:8080> (usuario y contraseña de `.env`; por defecto `admin` / `admin`).
+El DAG nace activo: al levantar Airflow corre la corrida mensual pendiente, si la hay.
+
+| Comando | Equivalente sin `make` | Qué hace |
+|---|---|---|
+| `make airflow-up` | `docker compose up --build --detach --wait` | Construye la imagen y levanta los servicios (espera a que estén sanos) |
+| `make airflow-run` | `docker compose exec airflow-scheduler airflow dags trigger metrobus_mensual` | Dispara `metrobus_mensual` a mano |
+| `make airflow-logs` | `docker compose logs --follow airflow-scheduler` | Sigue el log del scheduler, donde corren las tareas |
+| `make airflow-down` | `docker compose down` | Detiene todo; la base de metadatos se conserva en un volumen |
+
+Para los avisos, pon la URL de un webhook de Discord en `METROBUS_DISCORD_WEBHOOK_URL` dentro de `.env`.
+La URL es un secreto: quien la tenga puede publicar en el canal, por eso no se versiona ni se escribe en
+los logs.
+
+Cosas a tener en cuenta:
+
+- **El paquete va copiado en la imagen, no montado.** Si cambias `src/` o `requirements.txt`, también
+  después de un `git pull` que los modifique, vuelve a correr `make airflow-up`, que reconstruye la
+  imagen. Los DAGs y el proyecto dbt sí se leen del repo montado.
+- **Las contraseñas se guardan en volúmenes.** Cambiar `POSTGRES_PASSWORD` o `AIRFLOW_CONTRASENA`
+  después del primer `up` no surte efecto, porque ya quedaron en el volumen. Hay que correr
+  `docker compose down -v` (borra la base de metadatos y el historial de corridas) y volver a levantar.
+- **Los valores de `.env.example` son públicos.** `admin` / `admin` y las claves `cambia_...` sirven
+  solo porque los puertos se publican en 127.0.0.1; cámbialos si expones Airflow.
+- **Para forzar una recarga completa, borra `data/raw/ultima_corrida_ok.json`.** Ese registro no está
+  ligado al warehouse: si borras `warehouse/metrobus.duckdb` y la fuente no cambió, la corrida se
+  saltaría la carga.
+- **DuckDB admite un solo proceso a la vez.** Cierra DBeaver o cualquier sesión de Python sobre
+  `warehouse/metrobus.duckdb` antes de correr el DAG. Lo probé en Windows con Docker Desktop: con el
+  archivo abierto en el host, aunque sea en solo lectura, `cargar` falla con
+  `No pude abrir … ¿Está abierta en otro programa?` y llega el aviso rojo a Discord; el archivo no se
+  daña. Al revés, si el DAG lo tiene abierto, el host recibe un error de E/S. En Linux no lo he probado.
+
 ### Pruebas
 
-`make test` corre pytest (Extract con respuestas simuladas y Load sobre la muestra) y `make transform`
+`make test` corre pytest (Extract con respuestas simuladas, Load sobre la muestra, la rama del DAG,
+la lectura de la frescura y los avisos, sin Airflow ni red) y `make transform`
 corre las pruebas de dbt junto con los modelos. Qué vigila cada prueba está en la tabla de calidad de
 [docs/architecture.md](docs/architecture.md#calidad).
 
@@ -326,6 +448,10 @@ Python 3.12 y 3.13 en Ubuntu:
 4. `make load` y `make transform` sobre `data/fixtures`
 5. `make docs` y `git diff --exit-code docs/data_dictionary.md`: falla si el diccionario no se
    regeneró después de cambiar un modelo
+
+Un segundo job, `airflow`, independiente del anterior, construye la imagen de `airflow/Dockerfile` y
+corre `airflow/validar_dags.py` dentro de ella: falla si el DAG tiene errores de importación. No levanta
+Airflow ni usa secretos, y el job principal sigue sin necesitar Docker.
 
 La CI usa la muestra y no el portal, para que una caída o un cambio en la fuente no la rompa. El
 workflow solo tiene permiso de lectura sobre el repositorio, y las acciones que usa están fijadas
@@ -352,7 +478,12 @@ cambio se reaplica en un commit propio y el PR se cierra, para que el historial 
 
 ### Mejoras
 
-- **Orquestación** con Dagster o Airflow: una corrida mensual, con aviso si falla la frescura o una prueba.
+- **Cosmos** para ver cada modelo y prueba de dbt como tarea de Airflow, con reintento por modelo.
+- **Airflow en la nube** (Cloud Composer, MWAA o una VM) y la versión con BigQuery, para que la corrida no
+  dependa de tener la laptop encendida.
+- **Frescura por `max(fecha)`** en lugar de por la hora de carga: avisaría al primer mes sin datos, pero
+  antes hay que medir el retraso de publicación del portal (el 2026-12-06 solo había datos hasta el
+  2026-10-31), o daría falsas alarmas.
 - **Carga incremental** con ventana de reproceso, por las correcciones retroactivas, o *snapshots* para
   conservar qué decía cada versión de la fuente.
 
@@ -379,5 +510,7 @@ documentación. Varias de las decisiones más importantes salieron de ahí (la e
 - **Siete líneas, 21 nombres:** la misma línea aparece escrita de tres formas.
 - **Un día que vale por doce:** el primer registro de la serie es unas 12.5 veces lo normal. Se conserva
   en los hechos, pero se excluye del agregado mensual con su motivo escrito.
+- **Una rama que podía ocultar un fallo:** comparar contra la última descarga habría saltado para
+  siempre una carga fallida. La rama de Airflow compara contra la última corrida completa.
 
 Cada una de estas decisiones está documentada en el repositorio y cubierta por pruebas.

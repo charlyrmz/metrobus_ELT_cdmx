@@ -49,6 +49,44 @@ generado por dbt:
 
 ![Linaje de los modelos dbt](img/linaje_dbt.png)
 
+## Orquestación
+
+Airflow es una capa opcional encima de la CLI: no cambia cómo se transforma nada, solo cuándo corre.
+Todo vive en contenedores (`docker-compose.yaml`) y el repo se monta en `/opt/proyecto`, así que el
+warehouse que produce Airflow es el mismo que leen `make analysis` y `make docs` en el host.
+
+```mermaid
+flowchart LR
+    subgraph C["Docker Compose · solo 127.0.0.1"]
+        pg[("Postgres<br/>metadatos")]
+        api["api-server<br/>UI :8080"]
+        sch["scheduler<br/>LocalExecutor"]
+        dp["dag-processor"]
+        venv["venv del pipeline<br/>CLI + dbt"]
+        sch -->|ejecuta tareas Bash| venv
+        api --- pg
+        sch --- pg
+        dp --- pg
+    end
+    repo["repo montado<br/>dags · data · warehouse · dbt_metrobus"]
+    venv --> repo
+    dp -->|lee| repo
+    sch -->|avisos| discord["Discord<br/>webhook opcional"]
+```
+
+| Pieza | Responsabilidad |
+|---|---|
+| `airflow/Dockerfile` | Airflow 3.4 en su entorno; el pipeline en un venv aparte, para que no choquen las dependencias |
+| `docker-compose.yaml` | Postgres, `airflow-init` (migración y usuario), api-server, scheduler y dag-processor. Sin Celery ni Redis: las tareas corren dentro del scheduler |
+| `dags/metrobus_mensual.py` | `extraer → verificar_cambio → cargar → transformar → marcar_corrida_ok`, y siempre `frescura → avisar_frescura`. Día 5 a las 06:00, hora de la Ciudad de México; una corrida a la vez |
+| `src/metrobus_elt/estado.py` | Decide la rama: ¿cambió el SHA-256 desde la última corrida completa? |
+| `src/metrobus_elt/frescura.py` | Extrae las fuentes en warn de `target/sources.json` |
+| `dags/avisos.py` | Mensajes a Discord; nunca hace fallar una tarea ni escribe la URL en el log |
+
+`max_active_runs=1` no es opcional: DuckDB admite un solo escritor. Por la misma razón, el warehouse
+debe estar cerrado en el host mientras corre el DAG; si no, la tarea falla con un error claro (probado
+en Windows, detallado en el README).
+
 ## Decisiones
 
 **DuckDB en lugar de un servidor.** Son unas 84 mil filas y un archivo local basta: quien clone el
@@ -92,7 +130,9 @@ día. Las tablas responden rápido a quien consulta.
 | Llaves, nulos, rangos e integridad referencial | Pruebas genéricas de dbt y dbt_utils |
 | Reglas de negocio | Pruebas unitarias de dbt con datos de ejemplo |
 | Huecos, divergencia entre fuentes, totales que no cuadran | Pruebas singulares en `dbt_metrobus/tests` |
-| Carga vieja | `dbt source freshness`: avisa a los 35 días y falla a los 70 |
+| Carga vieja | `dbt source freshness`: avisa a los 35 días y falla a los 70; con Airflow, el warn llega a Discord |
+| Una tarea del DAG falla | `on_failure_callback`: aviso rojo a Discord con DAG, tarea, fecha y enlace al log |
+| El DAG no importa | Job `airflow` de la CI: construye la imagen y carga el DAG |
 | Código Python | pytest (sin red) y ruff |
 | Estilo de SQL | sqlfluff |
 

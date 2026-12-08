@@ -16,7 +16,8 @@ PY := "$(BIN)/python$(EXE)"
 DBT := "$(BIN)/dbt$(EXE)"
 SQLFLUFF := "$(BIN)/sqlfluff$(EXE)"
 
-.PHONY: setup extract load transform test lint docs analysis all
+.PHONY: setup extract load transform test lint docs analysis all \
+        airflow-up airflow-down airflow-logs airflow-run
 
 setup:      ## Crea el entorno virtual e instala dependencias
 	$(PYTHON) -m venv .venv
@@ -51,3 +52,18 @@ analysis:   ## Regenera las gráficas de docs/img/ a partir de los marts
 	$(PY) analysis/analizar.py
 
 all: setup extract load transform test   ## Todo, desde un clon limpio
+
+# Orquestación con Airflow (solo requiere Docker; ver docker-compose.yaml)
+COMPOSE := docker compose
+
+airflow-up:   ## Construye la imagen y levanta Airflow (UI en http://127.0.0.1:8080)
+	$(COMPOSE) up --build --detach --wait
+
+airflow-down: ## Detiene Airflow (conserva la base de metadatos en su volumen)
+	$(COMPOSE) down
+
+airflow-logs: ## Sigue el log del scheduler, donde corren las tareas
+	$(COMPOSE) logs --follow airflow-scheduler
+
+airflow-run:  ## Dispara el DAG metrobus_mensual a mano
+	$(COMPOSE) exec airflow-scheduler airflow dags trigger metrobus_mensual

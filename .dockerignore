@@ -1,0 +1,17 @@
+# La imagen solo necesita requirements.txt, pyproject.toml y src/: el resto del repo se
+# monta en /opt/proyecto al correr. Excluirlo acelera el build y evita meter datos o
+# secretos en la imagen.
+.git
+.env
+.venv
+data
+warehouse
+dbt_metrobus/target
+dbt_metrobus/dbt_packages
+dbt_metrobus/logs
+airflow/logs
+**/__pycache__
+**/*.egg-info
+.pytest_cache
+.ruff_cache
+.superpowers
